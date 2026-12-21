@@ -131,9 +131,12 @@ export function loadAppData(): AppData {
         inputMode: parsed.settings?.inputMode ?? 'numpad',
         showTimerDuringDrill: parsed.settings?.showTimerDuringDrill ?? true,
         soundEnabled: parsed.settings?.soundEnabled ?? true,
-        cloudSync: parsed.settings?.cloudSync?.provider && parsed.settings.cloudSync.provider !== 'none'
-          ? parsed.settings.cloudSync
-          : defaultCloud,
+        cloudSync:
+          parsed.settings?.cloudSync?.provider &&
+          parsed.settings.cloudSync.provider !== 'none' &&
+          parsed.settings.cloudSync.url?.trim()
+            ? parsed.settings.cloudSync
+            : defaultCloud,
       },
     };
   } catch {
@@ -514,7 +517,9 @@ export function useAppStore() {
         settings: {
           ...bestData.settings,
           cloudSync:
-            bestData.settings.cloudSync && bestData.settings.cloudSync.provider !== 'none'
+            bestData.settings.cloudSync &&
+            bestData.settings.cloudSync.provider !== 'none' &&
+            bestData.settings.cloudSync.url?.trim()
               ? bestData.settings.cloudSync
               : defaultCloud,
         },
@@ -532,15 +537,23 @@ export function useAppStore() {
     };
   }, [syncWithCloud]);
 
-  // Pull latest progress when returning to the browser tab
+  // Pull latest progress when returning to the browser tab or every 30s while visible
   useEffect(() => {
     const onVisibility = () => {
       if (document.visibilityState === 'visible' && hydratedRef.current) {
         syncWithCloud(false);
       }
     };
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && hydratedRef.current) {
+        syncWithCloud(false);
+      }
+    }, 30000);
     document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
   }, [syncWithCloud]);
 
   // Persist across all storage engines + URL hash whenever data changes

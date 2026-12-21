@@ -11,7 +11,7 @@ import {
 import { getStepById } from '../../curriculum';
 import { getStreakDays } from '../../store/useAppStore';
 import { AppData, ChildProfile, CloudSyncConfig } from '../../types/storage';
-import { CloudSyncStatus } from '../../utils/cloudSync';
+import { CloudSyncStatus, DEFAULT_FAMILY_ROOM_ID } from '../../utils/cloudSync';
 import {
   DecodedTransferCode,
   StorageHealth,
@@ -55,12 +55,12 @@ export const SyncModal: React.FC<SyncModalProps> = ({
     provider: 'none',
     url: '',
     apiKey: '',
-    roomId: 'kumonikumon-family',
+    roomId: DEFAULT_FAMILY_ROOM_ID,
   };
   const [provider, setProvider] = useState<CloudSyncConfig['provider']>(curCloud.provider);
   const [cloudUrl, setCloudUrl] = useState(curCloud.url);
   const [apiKey, setApiKey] = useState(curCloud.apiKey);
-  const [roomId, setRoomId] = useState(curCloud.roomId || 'kumonikumon-family');
+  const [roomId, setRoomId] = useState(curCloud.roomId || DEFAULT_FAMILY_ROOM_ID);
   const [cloudSavedMsg, setCloudSavedMsg] = useState<string | null>(null);
 
   const streak = useMemo(() => getStreakDays(activeProfile), [activeProfile]);
@@ -112,7 +112,7 @@ export const SyncModal: React.FC<SyncModalProps> = ({
       provider,
       url: cloudUrl.trim(),
       apiKey: apiKey.trim(),
-      roomId: roomId.trim() || 'kumonikumon-family',
+      roomId: roomId.trim() || DEFAULT_FAMILY_ROOM_ID,
     });
     setCloudSavedMsg('クラウド同期設定を保存しました。');
     window.setTimeout(() => {

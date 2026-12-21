@@ -12,27 +12,39 @@ import { enforceFixedProfiles } from './persistence';
 
 export type CloudSyncStatus = 'disabled' | 'syncing' | 'synced' | 'error';
 
+export const DEFAULT_SUPABASE_URL = 'https://jqnezczjqkcnierauqjf.supabase.co';
+export const DEFAULT_SUPABASE_PUBLISHABLE_KEY = 'sb_publishable_zVxEBXF-66FnSEp-MbIVbA_OZRWBKPK';
+export const DEFAULT_FAMILY_ROOM_ID = 'kmn-fam-8d4e9a2c7b1f6053';
+
 export function getDefaultCloudSyncConfig(): CloudSyncConfig {
   const env = (import.meta as unknown as { env?: Record<string, string | undefined> }).env ?? {};
   const providerRaw = env.VITE_CLOUD_PROVIDER;
-  const supabaseUrl = env.VITE_SUPABASE_URL ?? '';
-  const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY ?? '';
+  const supabaseUrl = env.VITE_SUPABASE_URL ?? DEFAULT_SUPABASE_URL;
+  const supabaseAnonKey = env.VITE_SUPABASE_ANON_KEY ?? DEFAULT_SUPABASE_PUBLISHABLE_KEY;
   const firebaseDbUrl = env.VITE_FIREBASE_DB_URL ?? '';
-  const roomId = env.VITE_CLOUD_ROOM_ID ?? 'kumonikumon-family';
+  const roomId = env.VITE_CLOUD_ROOM_ID ?? DEFAULT_FAMILY_ROOM_ID;
 
-  if (providerRaw === 'supabase' || (!providerRaw && supabaseUrl && supabaseAnonKey)) {
+  if (providerRaw === 'none') {
     return {
-      provider: 'supabase',
-      url: supabaseUrl,
-      apiKey: supabaseAnonKey,
+      provider: 'none',
+      url: '',
+      apiKey: '',
       roomId,
     };
   }
-  if (providerRaw === 'firebase' || (!providerRaw && firebaseDbUrl)) {
+  if (providerRaw === 'firebase' || (!providerRaw && !env.VITE_SUPABASE_URL && firebaseDbUrl)) {
     return {
       provider: 'firebase',
       url: firebaseDbUrl,
       apiKey: '',
+      roomId,
+    };
+  }
+  if (supabaseUrl && supabaseAnonKey) {
+    return {
+      provider: 'supabase',
+      url: supabaseUrl,
+      apiKey: supabaseAnonKey,
       roomId,
     };
   }
@@ -295,6 +307,7 @@ export async function pullCloudState(config: CloudSyncConfig): Promise<AppData |
       headers: {
         apikey: config.apiKey.trim(),
         Authorization: `Bearer ${config.apiKey.trim()}`,
+        'x-room-id': config.roomId.trim(),
         Accept: 'application/json',
       },
       cache: 'no-store',
@@ -331,6 +344,7 @@ export async function pushCloudState(config: CloudSyncConfig, data: AppData): Pr
       headers: {
         apikey: config.apiKey.trim(),
         Authorization: `Bearer ${config.apiKey.trim()}`,
+        'x-room-id': config.roomId.trim(),
         'Content-Type': 'application/json',
         Prefer: 'resolution=merge-duplicates',
       },
