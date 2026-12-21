@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Plus, Settings, Trash2, Edit3 } from 'lucide-react';
+import { Plus, Settings, Trash2, Edit3, KeyRound } from 'lucide-react';
 import { ALL_STEPS, STAGES, getStepById } from '../../curriculum';
 import { AVATAR_CHOICES, GRADE_CHOICES, getStreakDays } from '../../store/useAppStore';
 import { ChildProfile } from '../../types/storage';
@@ -19,6 +19,7 @@ interface ProfileScreenProps {
     patch: Partial<Pick<ChildProfile, 'name' | 'avatar' | 'gradeLabel' | 'currentStepId'>>
   ) => void;
   onDeleteProfile: (profileId: string) => void;
+  onOpenSyncModal: () => void;
   onOpenParentModal: () => void;
 }
 
@@ -28,6 +29,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
   onAddProfile,
   onUpdateProfile,
   onDeleteProfile,
+  onOpenSyncModal,
   onOpenParentModal,
 }) => {
   const [editing, setEditing] = useState<
@@ -188,7 +190,11 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
         </button>
       </div>
 
-      <div style={{ marginTop: 28, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ marginTop: 28, display: 'flex', justifyContent: 'center', gap: 12, flexWrap: 'wrap' }}>
+        <button type="button" className="btn-accent" onClick={onOpenSyncModal}>
+          <KeyRound size={18} />
+          きろくの引き継ぎ番号・復元（Kindle Fire対応）
+        </button>
         <button type="button" className="btn-secondary" onClick={onOpenParentModal}>
           <Settings size={18} />
           保護者メニュー（設定・AI評価データ・バックアップ）

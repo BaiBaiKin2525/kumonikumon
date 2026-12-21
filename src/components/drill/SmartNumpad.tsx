@@ -1,5 +1,6 @@
 import React from 'react';
 import { AnswerType } from '../../types/curriculum';
+import { FastTapButton } from '../common/FastTapButton';
 
 interface SmartNumpadProps {
   answerType: AnswerType;
@@ -9,6 +10,7 @@ interface SmartNumpadProps {
   onBackspace: () => void;
   onClear: () => void;
   onSubmit: () => void;
+  soundEnabled?: boolean;
   disabled?: boolean;
 }
 
@@ -20,6 +22,7 @@ export const SmartNumpad: React.FC<SmartNumpadProps> = ({
   onBackspace,
   onClear,
   onSubmit,
+  soundEnabled = true,
   disabled = false,
 }) => {
   const digits = ['7', '8', '9', '4', '5', '6', '1', '2', '3'];
@@ -28,106 +31,106 @@ export const SmartNumpad: React.FC<SmartNumpadProps> = ({
     <div className="numpad-card">
       {answerType === 'fraction' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          <button
-            type="button"
+          <FastTapButton
             className={`pill-choice ${activeSlot === 'primary' ? 'selected' : ''}`}
-            style={{ padding: '10px 8px', textAlign: 'center' }}
-            onClick={() => onToggleSlot('primary')}
+            style={{ padding: '11px 8px', textAlign: 'center', fontSize: 14 }}
+            soundEnabled={soundEnabled}
+            onTap={() => onToggleSlot('primary')}
           >
             分子（うえ）
-          </button>
-          <button
-            type="button"
+          </FastTapButton>
+          <FastTapButton
             className={`pill-choice ${activeSlot === 'secondary' ? 'selected' : ''}`}
-            style={{ padding: '10px 8px', textAlign: 'center' }}
-            onClick={() => onToggleSlot('secondary')}
+            style={{ padding: '11px 8px', textAlign: 'center', fontSize: 14 }}
+            soundEnabled={soundEnabled}
+            onTap={() => onToggleSlot('secondary')}
           >
             分母（した）
-          </button>
+          </FastTapButton>
         </div>
       )}
 
       {answerType === 'division_rem' && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          <button
-            type="button"
+          <FastTapButton
             className={`pill-choice ${activeSlot === 'primary' ? 'selected' : ''}`}
-            style={{ padding: '10px 8px', textAlign: 'center' }}
-            onClick={() => onToggleSlot('primary')}
+            style={{ padding: '11px 8px', textAlign: 'center', fontSize: 14 }}
+            soundEnabled={soundEnabled}
+            onTap={() => onToggleSlot('primary')}
           >
             商（こたえ）
-          </button>
-          <button
-            type="button"
+          </FastTapButton>
+          <FastTapButton
             className={`pill-choice ${activeSlot === 'secondary' ? 'selected' : ''}`}
-            style={{ padding: '10px 8px', textAlign: 'center' }}
-            onClick={() => onToggleSlot('secondary')}
+            style={{ padding: '11px 8px', textAlign: 'center', fontSize: 14 }}
+            soundEnabled={soundEnabled}
+            onTap={() => onToggleSlot('secondary')}
           >
             あまり
-          </button>
+          </FastTapButton>
         </div>
       )}
 
       <div className="numpad-grid">
         {digits.map((d) => (
-          <button
+          <FastTapButton
             key={d}
-            type="button"
             className="numpad-key"
             disabled={disabled}
-            onClick={() => onDigit(d)}
+            soundEnabled={soundEnabled}
+            onTap={() => onDigit(d)}
           >
             {d}
-          </button>
+          </FastTapButton>
         ))}
 
         {answerType === 'decimal' ? (
-          <button
-            type="button"
+          <FastTapButton
             className="numpad-key"
             disabled={disabled}
-            onClick={() => onDigit('.')}
+            soundEnabled={soundEnabled}
+            onTap={() => onDigit('.')}
           >
             .
-          </button>
+          </FastTapButton>
         ) : (
-          <button
-            type="button"
+          <FastTapButton
             className="numpad-key"
             style={{ fontSize: 15, color: '#64748b' }}
             disabled={disabled}
-            onClick={onClear}
+            soundEnabled={soundEnabled}
+            onTap={onClear}
           >
             クリア
-          </button>
+          </FastTapButton>
         )}
 
-        <button
-          type="button"
+        <FastTapButton
           className="numpad-key"
           disabled={disabled}
-          onClick={() => onDigit('0')}
+          soundEnabled={soundEnabled}
+          onTap={() => onDigit('0')}
         >
           0
-        </button>
+        </FastTapButton>
 
-        <button
-          type="button"
+        <FastTapButton
           className="numpad-key action-del"
           disabled={disabled}
-          onClick={onBackspace}
+          soundEnabled={soundEnabled}
+          onTap={onBackspace}
         >
           1字けす
-        </button>
+        </FastTapButton>
 
-        <button
-          type="button"
+        <FastTapButton
           className="numpad-key action-submit"
           disabled={disabled}
-          onClick={onSubmit}
+          soundEnabled={soundEnabled}
+          onTap={onSubmit}
         >
-          こたえる（Enter）
-        </button>
+          こたえる
+        </FastTapButton>
       </div>
     </div>
   );

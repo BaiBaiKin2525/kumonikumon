@@ -1,0 +1,234 @@
+import { describe, expect, it } from 'vitest';
+import {
+  applyDrillCompletion,
+  createDefaultAppData,
+  getStreakDays,
+  getWeeklyStickerSummary,
+} from '../../store/useAppStore';
+import { generateStepProblemSet } from '../index';
+import { PROBLEMS_PER_SET } from '../../types/curriculum';
+import { Point, Stroke } from '../../utils/digitFeatures';
+import { recognizeHandwrittenNumber } from '../../utils/handwritingRecognizer';
+import {
+  applyTransferCodeToProfile,
+  decodeCompactUrlSnapshot,
+  decodeTransferCode,
+  encodeCompactUrlSnapshot,
+  encodeTransferCode,
+  scoreAppData,
+} from '../../utils/persistence';
+import { getWeekKey, parseDateKey } from '../../utils/dateHelpers';
+
+function line(x0: number, y0: number, x1: number, y1: number, n = 12): Stroke {
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const t = i / n;
+    return { x: x0 + (x1 - x0) * t, y: y0 + (y1 - y0) * t };
+  });
+}
+
+function arc(cx: number, cy: number, rx: number, ry: number, a0: number, a1: number, n = 20): Stroke {
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = a0 + (a1 - a0) * (i / n);
+    return { x: cx + Math.cos(a) * rx, y: cy + Math.sin(a) * ry };
+  });
+}
+
+function shift(strokes: Stroke[], dx: number, dy: number, s = 100): Stroke[] {
+  return strokes.map((st) => st.map((p: Point) => ({ x: dx + p.x * s, y: dy + p.y * s })));
+}
+
+function sampleDigit(d: number): Stroke[] {
+  switch (d) {
+    case 0:
+      return [arc(0.5, 0.5, 0.34, 0.46, -Math.PI * 0.5, Math.PI * 1.5, 28)];
+    case 1:
+      return [line(0.5, 0.08, 0.48, 0.92)];
+    case 2:
+      return [
+        [
+          ...arc(0.48, 0.26, 0.28, 0.2, Math.PI * 1.05, Math.PI * 2.05, 14),
+          ...line(0.76, 0.28, 0.2, 0.9, 12).slice(1),
+          ...line(0.2, 0.9, 0.84, 0.9, 10).slice(1),
+        ],
+      ];
+    case 3:
+      return [
+        [
+          ...arc(0.48, 0.28, 0.28, 0.2, -Math.PI * 0.85, Math.PI * 0.48, 14),
+          ...arc(0.5, 0.72, 0.3, 0.22, -Math.PI * 0.48, Math.PI * 0.88, 16),
+        ],
+      ];
+    case 4:
+      // Japanese 2-stroke 4
+      return [
+        [...line(0.48, 0.1, 0.2, 0.62, 10), ...line(0.2, 0.62, 0.85, 0.62, 10).slice(1)],
+        line(0.62, 0.22, 0.62, 0.94, 12),
+      ];
+    case 5:
+      // Japanese 2-stroke 5 (vertical+loop first, top bar second)
+      return [
+        [
+          ...line(0.3, 0.14, 0.28, 0.45, 8),
+          ...arc(0.5, 0.68, 0.3, 0.24, -Math.PI * 0.65, Math.PI * 0.85, 18),
+        ],
+        line(0.28, 0.14, 0.8, 0.14, 10),
+      ];
+    case 6:
+      return [
+        [
+          ...line(0.62, 0.08, 0.24, 0.68, 14),
+          ...arc(0.5, 0.7, 0.26, 0.22, Math.PI, -Math.PI * 1.1, 20),
+        ],
+      ];
+    case 7:
+      // Japanese 2-stroke 7 (short left tick + top-right-down)
+      return [
+        line(0.22, 0.12, 0.21, 0.3, 6),
+        [...line(0.22, 0.14, 0.8, 0.14, 10), ...line(0.8, 0.14, 0.42, 0.92, 14).slice(1)],
+      ];
+    case 8:
+      return [
+        arc(0.5, 0.29, 0.23, 0.2, 0, Math.PI * 2, 18),
+        arc(0.5, 0.71, 0.27, 0.22, 0, Math.PI * 2, 18),
+      ];
+    case 9:
+    default:
+      return [
+        [
+          ...arc(0.48, 0.32, 0.25, 0.2, -Math.PI * 0.15, -Math.PI * 2.15, 20),
+          ...line(0.71, 0.32, 0.56, 0.94, 14),
+        ],
+      ];
+  }
+}
+
+describe('Offline Multi-Digit Handwriting Recognizer', () => {
+  it('recognizes all single digits 0-9 including Japanese 2-stroke 4, 5, 7', () => {
+    for (let d = 0; d <= 9; d++) {
+      const strokes = shift(sampleDigit(d), 20, 20, 100);
+      const res = recognizeHandwrittenNumber(strokes, { allowDecimal: false });
+      expect(res.text).toBe(String(d));
+      expect(res.confidence).toBeGreaterThan(0.6);
+    }
+  });
+
+  it('segments and recognizes multi-digit numbers and decimals in one wide box', () => {
+    // "15"
+    const s15 = [...shift(sampleDigit(1), 10, 20, 90), ...shift(sampleDigit(5), 115, 20, 90)];
+    expect(recognizeHandwrittenNumber(s15, { allowDecimal: false }).text).toBe('15');
+
+    // "248"
+    const s248 = [
+      ...shift(sampleDigit(2), 10, 20, 85),
+      ...shift(sampleDigit(4), 115, 20, 85),
+      ...shift(sampleDigit(8), 220, 20, 85),
+    ];
+    expect(recognizeHandwrittenNumber(s248, { allowDecimal: false }).text).toBe('248');
+
+    // "3.25"
+    const dotStroke: Stroke = [
+      { x: 112, y: 94 },
+      { x: 116, y: 96 },
+      { x: 114, y: 99 },
+    ];
+    const s325 = [
+      ...shift(sampleDigit(3), 10, 20, 85),
+      dotStroke,
+      ...shift(sampleDigit(2), 130, 20, 85),
+      ...shift(sampleDigit(5), 235, 20, 85),
+    ];
+    expect(recognizeHandwrittenNumber(s325, { allowDecimal: true }).text).toBe('3.25');
+  });
+});
+
+describe('Kindle Fire Persistence: 20-Digit Transfer Code & Compact URL Snapshot', () => {
+  it('round-trips a 20-digit transfer code accurately and rejects corrupted codes', () => {
+    let data = createDefaultAppData();
+    const pid = data.activeProfileId;
+
+    const makeAttempts = (stepId: string) =>
+      generateStepProblemSet(stepId, PROBLEMS_PER_SET).map((problem) => ({
+        problem,
+        userFirstAnswer: 'ok',
+        isCorrectFirstTry: true,
+        isUnreducedFraction: false,
+        elapsedMs: 1800,
+        usedScratchpad: false,
+      }));
+
+    // Monday 2026-12-07: 4 sets -> 4 stickers
+    for (let i = 0; i < 4; i++) {
+      data = applyDrillCompletion(data, pid, {
+        mode: 'standard',
+        stepId: 'C-1',
+        elapsedSec: 45,
+        attempts: makeAttempts('C-1'),
+        dateKey: '2026-12-07',
+      }).nextData;
+    }
+    // Tuesday 2026-12-08: 2 sets -> 2 stickers
+    for (let i = 0; i < 2; i++) {
+      data = applyDrillCompletion(data, pid, {
+        mode: 'standard',
+        stepId: 'C-2',
+        elapsedSec: 55,
+        attempts: makeAttempts('C-2'),
+        dateKey: '2026-12-08',
+      }).nextData;
+    }
+
+    const original = data.profiles.find((p) => p.id === pid)!;
+    const streak = getStreakDays(original, '2026-12-08');
+    const code = encodeTransferCode(original, '2026-12-08', streak);
+    expect(code.replace(/-/g, '')).toHaveLength(20);
+
+    const decoded = decodeTransferCode(code);
+    expect(decoded).not.toBeNull();
+    expect(decoded!.stepId).toBe(original.currentStepId);
+    expect(decoded!.points).toBe(original.points);
+    expect(decoded!.todaySets).toBe(2);
+    expect(decoded!.priorWeekStickers).toBe(4);
+    expect(decoded!.streakDays).toBe(2);
+
+    // Restoring into a fresh wiped profile recovers weekly sticker sum = 6
+    const fresh = createDefaultAppData().profiles[0];
+    const restored = applyTransferCodeToProfile(fresh, decoded!, data.settings);
+    const weekKey = getWeekKey(parseDateKey('2026-12-08'));
+    const weekly = getWeeklyStickerSummary(restored, weekKey);
+    expect(weekly.totalStickers).toBe(6);
+    expect(restored.points).toBe(original.points);
+    expect(restored.currentStepId).toBe(original.currentStepId);
+
+    // Corrupting 1 digit must fail CRC6 check
+    const raw = code.replace(/-/g, '');
+    const badDigit = raw[5] === '9' ? '0' : String(Number(raw[5]) + 1);
+    const corrupted = raw.slice(0, 5) + badDigit + raw.slice(6);
+    expect(decodeTransferCode(corrupted)).toBeNull();
+  });
+
+  it('round-trips compact URL snapshot and ranks non-empty state above fresh default', () => {
+    let data = createDefaultAppData();
+    const pid = data.activeProfileId;
+    const attempts = generateStepProblemSet('C-1', PROBLEMS_PER_SET).map((problem) => ({
+      problem,
+      userFirstAnswer: 'ok',
+      isCorrectFirstTry: true,
+      isUnreducedFraction: false,
+      elapsedMs: 1800,
+      usedScratchpad: false,
+    }));
+    data = applyDrillCompletion(data, pid, {
+      mode: 'standard',
+      stepId: 'C-1',
+      elapsedSec: 45,
+      attempts,
+      dateKey: '2026-12-08',
+    }).nextData;
+
+    const encoded = encodeCompactUrlSnapshot(data);
+    const decoded = decodeCompactUrlSnapshot(encoded);
+    expect(decoded).not.toBeNull();
+    expect(decoded!.profiles[0].points).toBe(data.profiles[0].points);
+    expect(scoreAppData(decoded)).toBeGreaterThan(scoreAppData(createDefaultAppData()));
+  });
+});

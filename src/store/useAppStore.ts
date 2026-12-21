@@ -29,7 +29,16 @@ import {
 } from '../utils/dateHelpers';
 import { formatExpectedAnswer } from '../utils/mathHelpers';
 
-export const STORAGE_KEY = 'sansu_step_app_v1';
+import {
+  DecodedTransferCode,
+  STORAGE_KEY,
+  StorageHealth,
+  applyTransferCodeToProfile,
+  hydrateBestAppData,
+  saveAppDataMultiLayer,
+} from '../utils/persistence';
+
+export { STORAGE_KEY };
 const MAX_RECENT_LOGS = 2000;
 const MAX_LEDGER_ITEMS = 200;
 
@@ -89,10 +98,13 @@ export function createDefaultAppData(): AppData {
 
   return {
     version: 1,
+    revision: 1,
+    updatedAt: new Date().toISOString(),
     activeProfileId: p1.id,
     profiles: [p1, p2, p3],
     settings: {
       stickerRule: 'per_set_up_to_5',
+      inputMode: 'numpad',
       showTimerDuringDrill: true,
       soundEnabled: true,
     },
@@ -107,7 +119,15 @@ export function loadAppData(): AppData {
     if (!parsed || !Array.isArray(parsed.profiles) || parsed.profiles.length === 0) {
       return createDefaultAppData();
     }
-    return parsed;
+    return {
+      ...parsed,
+      settings: {
+        stickerRule: parsed.settings?.stickerRule ?? 'per_set_up_to_5',
+        inputMode: parsed.settings?.inputMode ?? 'numpad',
+        showTimerDuringDrill: parsed.settings?.showTimerDuringDrill ?? true,
+        soundEnabled: parsed.settings?.soundEnabled ?? true,
+      },
+    };
   } catch {
     return createDefaultAppData();
   }
@@ -337,6 +357,8 @@ export function applyDrillCompletion(
 
   const nextData: AppData = {
     ...data,
+    revision: (data.revision ?? 1) + 1,
+    updatedAt: nowIso,
     profiles: data.profiles.map((p) => (p.id === profile.id ? updatedProfile : p)),
   };
 
@@ -425,15 +447,43 @@ export function getStreakDays(profile: ChildProfile, todayKey: string = getDateK
 
 export function useAppStore() {
   const [data, setData] = useState<AppData>(() => loadAppData());
+  const [storageHealth, setStorageHealth] = useState<StorageHealth>({
+    localStorageOk: true,
+    indexedDbOk: typeof indexedDB !== 'undefined',
+    cacheStorageOk: typeof caches !== 'undefined',
+    persistedGranted: false,
+    hydratedFrom: 'localStorage',
+  });
   const dataRef = useRef<AppData>(data);
+  const hydratedRef = useRef(false);
   dataRef.current = data;
 
+  // Hydrate best snapshot from localStorage / IndexedDB / CacheStorage / URL hash
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      // Ignore quota errors gracefully
-    }
+    let active = true;
+    hydrateBestAppData(dataRef.current).then(({ data: bestData, health }) => {
+      if (!active) return;
+      hydratedRef.current = true;
+      dataRef.current = bestData;
+      setData(bestData);
+      setStorageHealth(health);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  // Persist across all storage engines + URL hash whenever data changes
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    saveAppDataMultiLayer(data).then((partial) => {
+      setStorageHealth((prev) => ({
+        ...prev,
+        localStorageOk: partial.localStorageOk ?? prev.localStorageOk,
+        indexedDbOk: partial.indexedDbOk ?? prev.indexedDbOk,
+        cacheStorageOk: partial.cacheStorageOk ?? prev.cacheStorageOk,
+      }));
+    });
   }, [data]);
 
   const activeProfile =
@@ -526,6 +576,17 @@ export function useAppStore() {
     }
   }, []);
 
+  const applyTransferCode = useCallback((decoded: DecodedTransferCode) => {
+    setData((prev) => ({
+      ...prev,
+      revision: (prev.revision ?? 1) + 1,
+      updatedAt: new Date().toISOString(),
+      profiles: prev.profiles.map((p) =>
+        p.id === prev.activeProfileId ? applyTransferCodeToProfile(p, decoded, prev.settings) : p
+      ),
+    }));
+  }, []);
+
   const resetAllData = useCallback(() => {
     setData(createDefaultAppData());
   }, []);
@@ -533,12 +594,14 @@ export function useAppStore() {
   return {
     data,
     activeProfile,
+    storageHealth,
     selectProfile,
     addProfile,
     updateProfile,
     deleteProfile,
     updateSettings,
     completeDrill,
+    applyTransferCode,
     importBackupData,
     resetAllData,
   };

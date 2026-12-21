@@ -72,15 +72,19 @@ export interface ChildProfile {
 }
 
 export type StickerRule = 'per_set_up_to_5' | 'all_5_required';
+export type InputMode = 'numpad' | 'handwriting';
 
 export interface AppSettings {
   stickerRule: StickerRule;
+  inputMode: InputMode;
   showTimerDuringDrill: boolean;
   soundEnabled: boolean;
 }
 
 export interface AppData {
   version: number;
+  revision?: number;
+  updatedAt?: string;
   activeProfileId: string;
   profiles: ChildProfile[];
   settings: AppSettings;

@@ -1,6 +1,7 @@
 import React from 'react';
 import { AnswerType, MathToken } from '../../types/curriculum';
 import { UserAnswerFields } from '../../utils/mathHelpers';
+import { FastTapButton } from '../common/FastTapButton';
 
 interface MathExpressionProps {
   tokens: MathToken[];
@@ -42,54 +43,49 @@ export const MathExpression: React.FC<MathExpressionProps> = ({
       })}
 
       {answerType === 'integer' || answerType === 'decimal' ? (
-        <button
-          type="button"
+        <FastTapButton
           className={`answer-slot-box ${activeSlot === 'primary' ? 'active' : ''}`}
-          onClick={() => onSelectSlot('primary')}
+          onTap={() => onSelectSlot('primary')}
         >
           {userFields.primary || '?'}
-        </button>
+        </FastTapButton>
       ) : null}
 
       {answerType === 'division_rem' ? (
         <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <button
-            type="button"
+          <FastTapButton
             className={`answer-slot-box ${activeSlot === 'primary' ? 'active' : ''}`}
-            onClick={() => onSelectSlot('primary')}
+            onTap={() => onSelectSlot('primary')}
           >
             {userFields.primary || '商'}
-          </button>
+          </FastTapButton>
           <span style={{ fontSize: '0.58em', fontWeight: 700, color: '#64748b' }}>あまり</span>
-          <button
-            type="button"
+          <FastTapButton
             className={`answer-slot-box ${activeSlot === 'secondary' ? 'active' : ''}`}
-            onClick={() => onSelectSlot('secondary')}
+            onTap={() => onSelectSlot('secondary')}
           >
             {userFields.secondary || '余'}
-          </button>
+          </FastTapButton>
         </span>
       ) : null}
 
       {answerType === 'fraction' ? (
         <span className="math-frac-stack" style={{ fontSize: '1em' }}>
-          <button
-            type="button"
+          <FastTapButton
             className={`answer-slot-box frac-slot ${activeSlot === 'primary' ? 'active' : ''}`}
-            onClick={() => onSelectSlot('primary')}
+            onTap={() => onSelectSlot('primary')}
             aria-label="分子"
           >
             {userFields.primary || '分子'}
-          </button>
+          </FastTapButton>
           <div style={{ width: '100%', height: 3, background: '#1e293b', margin: '4px 0' }} />
-          <button
-            type="button"
+          <FastTapButton
             className={`answer-slot-box frac-slot ${activeSlot === 'secondary' ? 'active' : ''}`}
-            onClick={() => onSelectSlot('secondary')}
+            onTap={() => onSelectSlot('secondary')}
             aria-label="分母"
           >
             {userFields.secondary || '分母'}
-          </button>
+          </FastTapButton>
         </span>
       ) : null}
     </div>

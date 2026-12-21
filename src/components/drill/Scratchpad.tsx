@@ -1,12 +1,20 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Eraser, PenTool, Trash2 } from 'lucide-react';
+import { ChevronDown, ChevronUp, Eraser, PenTool, Trash2 } from 'lucide-react';
+import { FastTapButton } from '../common/FastTapButton';
 
 interface ScratchpadProps {
   problemKey: string;
   onUserDrawn: () => void;
+  collapsed?: boolean;
+  onToggleCollapse?: () => void;
 }
 
-export const Scratchpad: React.FC<ScratchpadProps> = ({ problemKey, onUserDrawn }) => {
+export const Scratchpad: React.FC<ScratchpadProps> = ({
+  problemKey,
+  onUserDrawn,
+  collapsed = false,
+  onToggleCollapse,
+}) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
   const drawingRef = useRef(false);
@@ -21,8 +29,8 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ problemKey, onUserDrawn 
     ctx.clearRect(0, 0, canvas.width, canvas.height);
   };
 
-  // Sync backing pixel buffer to container size for crisp Apple Pencil / Retina rendering
   useEffect(() => {
+    if (collapsed) return;
     const wrap = wrapRef.current;
     const canvas = canvasRef.current;
     if (!wrap || !canvas) return;
@@ -52,9 +60,8 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ problemKey, onUserDrawn 
       cancelAnimationFrame(rafId);
       ro.disconnect();
     };
-  }, []);
+  }, [collapsed]);
 
-  // Automatically reset scratchpad on each new problem
   useEffect(() => {
     clearCanvas();
     setTool('pen');
@@ -117,49 +124,68 @@ export const Scratchpad: React.FC<ScratchpadProps> = ({ problemKey, onUserDrawn 
     try {
       canvasRef.current?.releasePointerCapture(e.pointerId);
     } catch {
-      // ignore if already released
+      // ignore
     }
   };
 
   return (
-    <div className="scratchpad-card">
+    <div className={`scratchpad-card ${collapsed ? 'collapsed' : ''}`}>
       <div className="scratchpad-toolbar">
         <span style={{ fontSize: 13, fontWeight: 800, color: '#475569' }} className="nowrap">
-          ✏️ 計算メモ（筆算スペース）
+          ✏️ 計算メモ
         </span>
-        <div style={{ display: 'flex', gap: 6 }}>
-          <button
-            type="button"
-            className={`pill-choice ${tool === 'pen' ? 'selected' : ''}`}
-            onClick={() => setTool('pen')}
-          >
-            <PenTool size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-            ペン
-          </button>
-          <button
-            type="button"
-            className={`pill-choice ${tool === 'eraser' ? 'selected' : ''}`}
-            onClick={() => setTool('eraser')}
-          >
-            <Eraser size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-            けしゴム
-          </button>
-          <button type="button" className="pill-choice" onClick={clearCanvas}>
-            <Trash2 size={14} style={{ verticalAlign: '-2px', marginRight: 4 }} />
-            ぜんぶけす
-          </button>
+        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+          {!collapsed && (
+            <>
+              <FastTapButton
+                className={`pill-choice ${tool === 'pen' ? 'selected' : ''}`}
+                onTap={() => setTool('pen')}
+              >
+                <PenTool size={13} style={{ verticalAlign: '-2px', marginRight: 3 }} />
+                ペン
+              </FastTapButton>
+              <FastTapButton
+                className={`pill-choice ${tool === 'eraser' ? 'selected' : ''}`}
+                onTap={() => setTool('eraser')}
+              >
+                <Eraser size={13} style={{ verticalAlign: '-2px', marginRight: 3 }} />
+                けしゴム
+              </FastTapButton>
+              <FastTapButton className="pill-choice" onTap={clearCanvas}>
+                <Trash2 size={13} style={{ verticalAlign: '-2px', marginRight: 3 }} />
+                けす
+              </FastTapButton>
+            </>
+          )}
+          {onToggleCollapse && (
+            <FastTapButton className="pill-choice" onTap={onToggleCollapse}>
+              {collapsed ? (
+                <>
+                  <ChevronDown size={13} style={{ verticalAlign: '-2px', marginRight: 2 }} />
+                  メモをひらく
+                </>
+              ) : (
+                <>
+                  <ChevronUp size={13} style={{ verticalAlign: '-2px', marginRight: 2 }} />
+                  たたむ
+                </>
+              )}
+            </FastTapButton>
+          )}
         </div>
       </div>
-      <div className="scratchpad-canvas-wrap" ref={wrapRef}>
-        <canvas
-          ref={canvasRef}
-          className="scratchpad-canvas"
-          onPointerDown={handlePointerDown}
-          onPointerMove={handlePointerMove}
-          onPointerUp={stopDrawing}
-          onPointerCancel={stopDrawing}
-        />
-      </div>
+      {!collapsed && (
+        <div className="scratchpad-canvas-wrap" ref={wrapRef}>
+          <canvas
+            ref={canvasRef}
+            className="scratchpad-canvas"
+            onPointerDown={handlePointerDown}
+            onPointerMove={handlePointerMove}
+            onPointerUp={stopDrawing}
+            onPointerCancel={stopDrawing}
+          />
+        </div>
+      )}
     </div>
   );
 };

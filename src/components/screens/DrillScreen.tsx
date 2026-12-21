@@ -1,10 +1,13 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Clock, RotateCcw, X } from 'lucide-react';
+import { Clock, Keyboard, PenTool, RotateCcw, X } from 'lucide-react';
 import { AttemptRecordInput } from '../../store/useAppStore';
 import { Problem } from '../../types/curriculum';
-import { DrillSessionMode } from '../../types/storage';
+import { DrillSessionMode, InputMode } from '../../types/storage';
 import { formatTimeMmSs } from '../../utils/dateHelpers';
 import { UserAnswerFields, evaluateUserInput, formatExpectedAnswer } from '../../utils/mathHelpers';
+import { playAnswerBeep } from '../../utils/sound';
+import { FastTapButton } from '../common/FastTapButton';
+import { HandwritingPad } from '../drill/HandwritingPad';
 import { MathExpression } from '../drill/MathExpression';
 import { Scratchpad } from '../drill/Scratchpad';
 import { SmartNumpad } from '../drill/SmartNumpad';
@@ -14,42 +17,12 @@ interface DrillScreenProps {
   stepTitle: string;
   targetTimeSec: number;
   problems: Problem[];
+  inputMode: InputMode;
+  onChangeInputMode: (mode: InputMode) => void;
   showTimer: boolean;
   soundEnabled: boolean;
   onComplete: (elapsedSec: number, attempts: AttemptRecordInput[]) => void;
   onCancel: () => void;
-}
-
-function playBeep(kind: 'ok' | 'ng', enabled: boolean) {
-  if (!enabled || typeof window === 'undefined') return;
-  try {
-    const AudioCtx =
-      window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
-    const osc = ctx.createOscillator();
-    const gain = ctx.createGain();
-    osc.connect(gain);
-    gain.connect(ctx.destination);
-    if (kind === 'ok') {
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(660, ctx.currentTime);
-      osc.frequency.setValueAtTime(880, ctx.currentTime + 0.08);
-      gain.gain.setValueAtTime(0.08, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.2);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.2);
-    } else {
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(240, ctx.currentTime);
-      gain.gain.setValueAtTime(0.07, ctx.currentTime);
-      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
-      osc.start();
-      osc.stop(ctx.currentTime + 0.18);
-    }
-  } catch {
-    // Ignore audio context restriction
-  }
 }
 
 export const DrillScreen: React.FC<DrillScreenProps> = ({
@@ -57,6 +30,8 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
   stepTitle,
   targetTimeSec,
   problems,
+  inputMode,
+  onChangeInputMode,
   showTimer,
   soundEnabled,
   onComplete,
@@ -68,10 +43,14 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
   const [correctionIndex, setCorrectionIndex] = useState(0);
 
   const [fields, setFields] = useState<UserAnswerFields>({ primary: '', secondary: '' });
+  const fieldsRef = useRef<UserAnswerFields>(fields);
+  fieldsRef.current = fields;
+
   const [activeSlot, setActiveSlot] = useState<'primary' | 'secondary'>('primary');
   const [banner, setBanner] = useState<{ kind: 'warn' | 'danger'; text: string } | null>(null);
   const [overlayMark, setOverlayMark] = useState<'ok' | 'ng' | null>(null);
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
+  const [memoCollapsed, setMemoCollapsed] = useState(false);
 
   const [elapsedSec, setElapsedSec] = useState(0);
   const sessionStartRef = useRef(Date.now());
@@ -92,7 +71,9 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
   }, []);
 
   const resetForNextProblem = useCallback(() => {
-    setFields({ primary: '', secondary: '' });
+    const empty = { primary: '', secondary: '' };
+    fieldsRef.current = empty;
+    setFields(empty);
     setActiveSlot('primary');
     setBanner(null);
     setOverlayMark(null);
@@ -108,12 +89,17 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
       setBanner(null);
       setFields((prev) => {
         const cur = prev[activeSlot];
+        let nextVal = cur;
         if (char === '.') {
           if (cur.includes('.')) return prev;
-          return { ...prev, [activeSlot]: cur === '' ? '0.' : cur + '.' };
+          nextVal = cur === '' ? '0.' : cur + '.';
+        } else {
+          if (cur.length >= 9) return prev;
+          nextVal = cur + char;
         }
-        if (cur.length >= 9) return prev;
-        return { ...prev, [activeSlot]: cur + char };
+        const next = { ...prev, [activeSlot]: nextVal };
+        fieldsRef.current = next;
+        return next;
       });
     },
     [activeSlot]
@@ -122,17 +108,27 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
   const handleBackspace = useCallback(() => {
     if (advancingRef.current) return;
     setBanner(null);
-    setFields((prev) => ({
-      ...prev,
-      [activeSlot]: prev[activeSlot].slice(0, -1),
-    }));
+    setFields((prev) => {
+      const next = { ...prev, [activeSlot]: prev[activeSlot].slice(0, -1) };
+      fieldsRef.current = next;
+      return next;
+    });
   }, [activeSlot]);
 
   const handleClear = useCallback(() => {
     if (advancingRef.current) return;
     setBanner(null);
-    setFields({ primary: '', secondary: '' });
+    const empty = { primary: '', secondary: '' };
+    fieldsRef.current = empty;
+    setFields(empty);
     setActiveSlot('primary');
+  }, []);
+
+  const handleHandwritingRecognized = useCallback((next: UserAnswerFields) => {
+    if (advancingRef.current) return;
+    setBanner(null);
+    fieldsRef.current = next;
+    setFields(next);
   }, []);
 
   const advanceFlow = useCallback(
@@ -164,9 +160,10 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
 
   const handleSubmit = useCallback(() => {
     if (!currentProblem || advancingRef.current) return;
+    const latestFields = fieldsRef.current;
     const evaluation = evaluateUserInput(
       currentProblem.answerType,
-      fields,
+      latestFields,
       currentProblem.answer
     );
 
@@ -185,7 +182,7 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
 
     if (evaluation.status === 'unreduced') {
       unreducedFlagRef.current = true;
-      playBeep('ng', soundEnabled);
+      playAnswerBeep('ng', soundEnabled);
       setBanner({
         kind: 'warn',
         text: '数はあっているよ！まだ 約分（やくぶん）できるよ！',
@@ -209,31 +206,26 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
     }
 
     if (isCorrect) {
-      playBeep('ok', soundEnabled);
+      playAnswerBeep('ok', soundEnabled);
       setOverlayMark('ok');
       window.setTimeout(() => {
         advanceFlow(correctionQueue);
-      }, 280);
+      }, 160);
     } else {
-      playBeep('ng', soundEnabled);
+      playAnswerBeep('ng', soundEnabled);
       setOverlayMark('ng');
       const expectedStr = formatExpectedAnswer(currentProblem.answer);
-      const nextQueue =
-        phase === 'main'
-          ? [...correctionQueue, currentProblem]
-          : [...correctionQueue, currentProblem];
-      if (phase === 'main' || phase === 'correction') {
-        setCorrectionQueue(nextQueue);
-      }
+      const nextQueue = [...correctionQueue, currentProblem];
+      setCorrectionQueue(nextQueue);
       setBanner({
         kind: 'danger',
         text: `こたえは「${expectedStr}」だよ（あとで お直ししよう）`,
       });
       window.setTimeout(() => {
         advanceFlow(nextQueue);
-      }, 1150);
+      }, 1050);
     }
-  }, [currentProblem, fields, soundEnabled, phase, correctionQueue, advanceFlow]);
+  }, [currentProblem, soundEnabled, phase, correctionQueue, advanceFlow]);
 
   // PC keyboard support
   useEffect(() => {
@@ -270,22 +262,23 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
       ? ((mainIndex + 1) / problems.length) * 100
       : ((correctionIndex + 1) / Math.max(1, correctionQueue.length)) * 100;
 
+  const problemKey = `${phase}-${phase === 'main' ? mainIndex : correctionIndex}-${currentProblem.id}`;
+
   return (
     <div className="drill-shell">
       <div className="drill-header">
-        <button
-          type="button"
+        <FastTapButton
           className="icon-btn"
-          onClick={() => setShowQuitConfirm(true)}
+          onTap={() => setShowQuitConfirm(true)}
           style={{ color: '#dc2626', borderColor: '#fecaca' }}
         >
           <X size={16} />
           やめる
-        </button>
+        </FastTapButton>
 
         <div className="drill-progress-track">
-          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 800 }}>
-            <span className="nowrap">
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, fontWeight: 800, gap: 8 }}>
+            <span className="nowrap" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {mode === 'weakness' ? '🔥 苦手克服プリント' : stepTitle}
             </span>
             <span className="nowrap" style={{ color: phase === 'correction' ? '#d97706' : '#2563eb' }}>
@@ -305,18 +298,37 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          <div className="mode-switch-group" role="group" aria-label="入力モード切替">
+            <FastTapButton
+              className={`mode-switch-btn ${inputMode === 'numpad' ? 'active' : ''}`}
+              soundEnabled={soundEnabled}
+              onTap={() => onChangeInputMode('numpad')}
+            >
+              <Keyboard size={14} />
+              テンキー
+            </FastTapButton>
+            <FastTapButton
+              className={`mode-switch-btn ${inputMode === 'handwriting' ? 'active' : ''}`}
+              soundEnabled={soundEnabled}
+              onTap={() => onChangeInputMode('handwriting')}
+            >
+              <PenTool size={14} />
+              手書き
+            </FastTapButton>
+          </div>
+
           {showTimer && (
             <div
-              className="stat-chip"
+              className="stat-chip drill-timer-chip"
               style={{
                 color: elapsedSec > targetTimeSec ? '#d97706' : '#1e293b',
               }}
             >
-              <Clock size={15} />
+              <Clock size={14} />
               <span>{formatTimeMmSs(elapsedSec)}</span>
-              <span style={{ fontSize: 11, color: '#64748b' }}>
-                / 目標 {formatTimeMmSs(targetTimeSec)}
+              <span className="drill-target-hint">
+                / {formatTimeMmSs(targetTimeSec)}
               </span>
             </div>
           )}
@@ -328,22 +340,23 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
           style={{
             background: '#fef3c7',
             border: '1px solid #fcd34d',
-            borderRadius: 12,
-            padding: '8px 14px',
+            borderRadius: 10,
+            padding: '5px 12px',
             display: 'flex',
             alignItems: 'center',
-            gap: 8,
-            fontSize: 14,
+            gap: 6,
+            fontSize: 13,
             fontWeight: 800,
             color: '#92400e',
+            flexShrink: 0,
           }}
         >
-          <RotateCcw size={16} />
+          <RotateCcw size={15} />
           お直しタイム！まちがえた問題を じぶんの力でときなおして 100点にしよう！
         </div>
       )}
 
-      <div className="drill-workspace">
+      <div className={`drill-workspace ${inputMode === 'handwriting' ? 'mode-handwriting' : 'mode-numpad'}`}>
         <div className="drill-left-col">
           <div className="problem-card">
             <MathExpression
@@ -355,7 +368,7 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
             />
 
             {currentProblem.hint && !banner && (
-              <div style={{ marginTop: 10, fontSize: 13, color: '#64748b', fontWeight: 700 }}>
+              <div style={{ marginTop: 6, fontSize: 12, color: '#64748b', fontWeight: 700 }}>
                 💡 {currentProblem.hint}
               </div>
             )}
@@ -372,23 +385,38 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
           </div>
 
           <Scratchpad
-            problemKey={`${phase}-${phase === 'main' ? mainIndex : correctionIndex}-${currentProblem.id}`}
+            problemKey={problemKey}
+            collapsed={memoCollapsed}
+            onToggleCollapse={() => setMemoCollapsed((v) => !v)}
             onUserDrawn={() => {
               usedScratchpadRef.current = true;
             }}
           />
         </div>
 
-        <SmartNumpad
-          answerType={currentProblem.answerType}
-          activeSlot={activeSlot}
-          onToggleSlot={setActiveSlot}
-          onDigit={handleDigit}
-          onBackspace={handleBackspace}
-          onClear={handleClear}
-          onSubmit={handleSubmit}
-          disabled={overlayMark !== null}
-        />
+        {inputMode === 'handwriting' ? (
+          <HandwritingPad
+            problemKey={problemKey}
+            answerType={currentProblem.answerType}
+            userFields={fields}
+            onRecognizedChange={handleHandwritingRecognized}
+            onSubmit={handleSubmit}
+            soundEnabled={soundEnabled}
+            disabled={overlayMark !== null}
+          />
+        ) : (
+          <SmartNumpad
+            answerType={currentProblem.answerType}
+            activeSlot={activeSlot}
+            onToggleSlot={setActiveSlot}
+            onDigit={handleDigit}
+            onBackspace={handleBackspace}
+            onClear={handleClear}
+            onSubmit={handleSubmit}
+            soundEnabled={soundEnabled}
+            disabled={overlayMark !== null}
+          />
+        )}
       </div>
 
       {showQuitConfirm && (
@@ -401,17 +429,16 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
               とちゅうで やめると、この回のきろくや シールは つきません。
             </p>
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-              <button
-                type="button"
+              <FastTapButton
                 className="btn-primary"
                 style={{ padding: '10px 18px', fontSize: 15 }}
-                onClick={() => setShowQuitConfirm(false)}
+                onTap={() => setShowQuitConfirm(false)}
               >
                 つづける
-              </button>
-              <button type="button" className="btn-secondary" onClick={onCancel}>
+              </FastTapButton>
+              <FastTapButton className="btn-secondary" onTap={onCancel}>
                 ホームへもどる
-              </button>
+              </FastTapButton>
             </div>
           </div>
         </div>

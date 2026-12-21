@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ParentModal } from './components/modals/ParentModal';
+import { SyncModal } from './components/modals/SyncModal';
 import { DrillScreen } from './components/screens/DrillScreen';
 import { HomeScreen } from './components/screens/HomeScreen';
 import { ProfileScreen } from './components/screens/ProfileScreen';
@@ -26,18 +27,21 @@ export function App() {
   const {
     data,
     activeProfile,
+    storageHealth,
     selectProfile,
     addProfile,
     updateProfile,
     deleteProfile,
     updateSettings,
     completeDrill,
+    applyTransferCode,
     importBackupData,
     resetAllData,
   } = useAppStore();
 
   const [view, setView] = useState<ViewState>({ name: 'profiles' });
   const [parentOpen, setParentOpen] = useState(false);
+  const [syncOpen, setSyncOpen] = useState(false);
 
   const startStepDrill = (stepId: string, mode: 'standard' | 'free') => {
     const step = getStepById(stepId);
@@ -90,6 +94,7 @@ export function App() {
           onAddProfile={addProfile}
           onUpdateProfile={updateProfile}
           onDeleteProfile={deleteProfile}
+          onOpenSyncModal={() => setSyncOpen(true)}
           onOpenParentModal={() => setParentOpen(true)}
         />
       )}
@@ -102,6 +107,7 @@ export function App() {
           onStartWeaknessDrill={startWeaknessDrill}
           onSetCurrentStep={(stepId) => updateProfile(activeProfile.id, { currentStepId: stepId })}
           onSwitchProfile={() => setView({ name: 'profiles' })}
+          onOpenSyncModal={() => setSyncOpen(true)}
           onOpenParentModal={() => setParentOpen(true)}
         />
       )}
@@ -112,6 +118,8 @@ export function App() {
           stepTitle={view.stepTitle}
           targetTimeSec={view.targetTimeSec}
           problems={view.problems}
+          inputMode={data.settings.inputMode}
+          onChangeInputMode={(mode) => updateSettings({ inputMode: mode })}
           showTimer={data.settings.showTimerDuringDrill}
           soundEnabled={data.settings.soundEnabled}
           onComplete={(elapsedSec, attempts) =>
@@ -133,6 +141,17 @@ export function App() {
           onNextStep={(nextId) => startStepDrill(nextId, 'standard')}
           onWeaknessDrill={startWeaknessDrill}
           onGoHome={() => setView({ name: 'home' })}
+        />
+      )}
+
+      {syncOpen && (
+        <SyncModal
+          data={data}
+          activeProfile={activeProfile}
+          storageHealth={storageHealth}
+          soundEnabled={data.settings.soundEnabled}
+          onApplyTransferCode={applyTransferCode}
+          onClose={() => setSyncOpen(false)}
         />
       )}
 

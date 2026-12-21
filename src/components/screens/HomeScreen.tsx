@@ -5,6 +5,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Flame,
+  KeyRound,
   Map as MapIcon,
   Play,
   RefreshCw,
@@ -36,6 +37,7 @@ interface HomeScreenProps {
   onStartWeaknessDrill: () => void;
   onSetCurrentStep: (stepId: string) => void;
   onSwitchProfile: () => void;
+  onOpenSyncModal: () => void;
   onOpenParentModal: () => void;
 }
 
@@ -55,6 +57,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onStartWeaknessDrill,
   onSetCurrentStep,
   onSwitchProfile,
+  onOpenSyncModal,
   onOpenParentModal,
 }) => {
   const currentStep = getStepById(profile.currentStepId);
@@ -107,6 +110,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             🌟 きょう {todayStickers}/{DAILY_DRILL_GOAL}まい（今週 {thisWeekSummary.totalStickers}まい）
           </span>
           <span className="stat-chip points">⭐ {profile.points} pt</span>
+          <button type="button" className="icon-btn" onClick={onOpenSyncModal}>
+            <KeyRound size={15} />
+            きろく引き継ぎ
+          </button>
           <button type="button" className="icon-btn" onClick={onOpenParentModal}>
             <Settings size={15} />
             ほごしゃ
