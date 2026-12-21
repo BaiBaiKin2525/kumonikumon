@@ -17,8 +17,90 @@ const CACHE_NAME = 'sansu-step-cache-v1';
 const CACHE_URL = '/__sansu_app_data__.json';
 
 const AVATAR_LIST = ['🦊', '🐰', '🐻', '🦁', '🐼', '🐨', '🐯', '🐸'];
-const GRADE_LIST = ['年長', '小1', '小2', '小3', '小4', '小5', '小6'];
+const GRADE_LIST = ['年長', '小1', '小2', '小3', '小4', '小5', '小6', '1歳'];
 const EPOCH_DATE = new Date(2026, 0, 1, 0, 0, 0, 0);
+
+export interface FixedProfileSpec {
+  id: string;
+  name: string;
+  avatar: string;
+  gradeLabel: string;
+  defaultStepId: string;
+  legacyDefaultStepId: string;
+}
+
+export const FIXED_PROFILES_SPEC: readonly FixedProfileSpec[] = [
+  {
+    id: 'child-1',
+    name: '光希',
+    avatar: '🦊',
+    gradeLabel: '小2',
+    defaultStepId: 'B-1',
+    legacyDefaultStepId: 'C-1',
+  },
+  {
+    id: 'child-2',
+    name: '将生',
+    avatar: '🐰',
+    gradeLabel: '年長',
+    defaultStepId: 'A-1',
+    legacyDefaultStepId: 'A-1',
+  },
+  {
+    id: 'child-3',
+    name: '環',
+    avatar: '🐻',
+    gradeLabel: '1歳',
+    defaultStepId: 'A-1',
+    legacyDefaultStepId: 'G-1',
+  },
+];
+
+export function enforceFixedProfiles(profiles: ChildProfile[] | undefined): ChildProfile[] {
+  const byId = new Map<string, ChildProfile>();
+  for (const p of profiles ?? []) {
+    byId.set(p.id, p);
+  }
+  const nowIso = new Date().toISOString();
+
+  return FIXED_PROFILES_SPEC.map((spec) => {
+    const existing = byId.get(spec.id);
+    if (!existing) {
+      return {
+        id: spec.id,
+        name: spec.name,
+        avatar: spec.avatar,
+        gradeLabel: spec.gradeLabel,
+        currentStepId: spec.defaultStepId,
+        points: 0,
+        totalEarnedPoints: 0,
+        pointLedger: [],
+        stepProgress: {},
+        weakPool: {},
+        dailyHistory: {},
+        recentAttemptLogs: [],
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+    }
+
+    const totalSets = Object.values(existing.stepProgress || {}).reduce(
+      (sum, sp) => sum + (sp.totalSets || 0),
+      0
+    );
+    const shouldMigrateStep =
+      totalSets === 0 && existing.currentStepId === spec.legacyDefaultStepId;
+
+    return {
+      ...existing,
+      id: spec.id,
+      name: spec.name,
+      avatar: spec.avatar,
+      gradeLabel: spec.gradeLabel,
+      currentStepId: shouldMigrateStep ? spec.defaultStepId : existing.currentStepId || spec.defaultStepId,
+    };
+  });
+}
 
 export interface StorageHealth {
   localStorageOk: boolean;
@@ -273,12 +355,13 @@ export function decodeCompactUrlSnapshot(encoded: string): AppData | null {
       };
     });
 
+    const fixedProfiles = enforceFixedProfiles(profiles);
     return {
       version: 1,
       revision: snap.r ?? 1,
       updatedAt: new Date().toISOString(),
-      activeProfileId: profiles.some((p) => p.id === snap.ap) ? snap.ap : profiles[0].id,
-      profiles,
+      activeProfileId: fixedProfiles.some((p) => p.id === snap.ap) ? snap.ap : fixedProfiles[0].id,
+      profiles: fixedProfiles,
       settings: {
         stickerRule: snap.sr === 1 ? 'all_5_required' : 'per_set_up_to_5',
         inputMode: snap.im === 1 ? 'handwriting' : 'numpad',
@@ -398,14 +481,20 @@ export async function hydrateBestAppData(fallback: AppData): Promise<{
     }
   }
 
-  // Ensure settings.inputMode exists on migrated v1 saves
+  // Ensure fixed 3 sibling profiles and settings defaults exist on migrated saves
+  const fixedProfiles = enforceFixedProfiles(best.data.profiles);
   const normalizedData: AppData = {
     ...best.data,
+    activeProfileId: fixedProfiles.some((p) => p.id === best.data.activeProfileId)
+      ? best.data.activeProfileId
+      : fixedProfiles[0].id,
+    profiles: fixedProfiles,
     settings: {
       stickerRule: best.data.settings?.stickerRule ?? 'per_set_up_to_5',
       inputMode: best.data.settings?.inputMode ?? 'numpad',
       showTimerDuringDrill: best.data.settings?.showTimerDuringDrill ?? true,
       soundEnabled: best.data.settings?.soundEnabled ?? true,
+      cloudSync: best.data.settings?.cloudSync,
     },
   };
 

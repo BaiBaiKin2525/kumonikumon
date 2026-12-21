@@ -28,10 +28,11 @@ export function App() {
     data,
     activeProfile,
     storageHealth,
+    cloudStatus,
+    cloudError,
+    syncNow,
     selectProfile,
-    addProfile,
     updateProfile,
-    deleteProfile,
     updateSettings,
     completeDrill,
     applyTransferCode,
@@ -87,13 +88,12 @@ export function App() {
       {view.name === 'profiles' && (
         <ProfileScreen
           profiles={data.profiles}
+          cloudStatus={cloudStatus}
+          soundEnabled={data.settings.soundEnabled}
           onSelectProfile={(id) => {
             selectProfile(id);
             setView({ name: 'home' });
           }}
-          onAddProfile={addProfile}
-          onUpdateProfile={updateProfile}
-          onDeleteProfile={deleteProfile}
           onOpenSyncModal={() => setSyncOpen(true)}
           onOpenParentModal={() => setParentOpen(true)}
         />
@@ -149,8 +149,12 @@ export function App() {
           data={data}
           activeProfile={activeProfile}
           storageHealth={storageHealth}
+          cloudStatus={cloudStatus}
+          cloudError={cloudError}
           soundEnabled={data.settings.soundEnabled}
           onApplyTransferCode={applyTransferCode}
+          onUpdateCloudSync={(cloudSync) => updateSettings({ cloudSync })}
+          onSyncNow={syncNow}
           onClose={() => setSyncOpen(false)}
         />
       )}

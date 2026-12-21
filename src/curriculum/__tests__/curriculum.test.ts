@@ -178,15 +178,15 @@ describe('Daily 5-Drill Sticker System, Weekly Counter, Level-Up & AI Telemetry'
 
   it('advances step after 3 qualified clears and tracks weaknesses + AI payload', () => {
     let data = createDefaultAppData();
-    const profileId = data.activeProfileId; // starts at C-1
-    const step = getStepById('C-1');
+    const profileId = data.activeProfileId; // 光希 (小2) starts at B-1
+    const step = getStepById('B-1');
 
     // 1st attempt with 5 mistakes -> registers into weakPool and does not level up
     const missRun = applyDrillCompletion(data, profileId, {
       mode: 'standard',
-      stepId: 'C-1',
+      stepId: 'B-1',
       elapsedSec: 50,
-      attempts: buildAttempts('C-1', 5),
+      attempts: buildAttempts('B-1', 5),
     });
     data = missRun.nextData;
     expect(missRun.result.isQualifiedClear).toBe(false);
@@ -197,32 +197,32 @@ describe('Daily 5-Drill Sticker System, Weekly Counter, Level-Up & AI Telemetry'
 
     const weakGen = generateWeaknessProblemSet(prof, 20);
     expect(weakGen.problems).toHaveLength(20);
-    expect(weakGen.targetStepIds).toContain('C-1');
+    expect(weakGen.targetStepIds).toContain('B-1');
 
     const report = masteryAssessor.evaluateProfile(prof);
-    expect(report.weakSteps.some((w) => w.stepId === 'C-1')).toBe(true);
+    expect(report.weakSteps.some((w) => w.stepId === 'B-1')).toBe(true);
 
     const aiPayload = buildAIDiagnosticPayload(prof);
     expect(aiPayload.recentErrorSamples).toHaveLength(5);
 
-    // 3 qualified clears -> auto level up from C-1 to C-2
+    // 3 qualified clears -> auto level up from B-1 to B-2
     for (let i = 0; i < step.requiredClears; i++) {
       const res = applyDrillCompletion(data, profileId, {
         mode: 'standard',
-        stepId: 'C-1',
+        stepId: 'B-1',
         elapsedSec: step.targetTimeSec - 5,
-        attempts: buildAttempts('C-1', 0),
+        attempts: buildAttempts('B-1', 0),
       });
       data = res.nextData;
       if (i < step.requiredClears - 1) {
         expect(res.result.leveledUpTo).toBeUndefined();
       } else {
-        expect(res.result.leveledUpFrom).toBe('C-1');
-        expect(res.result.leveledUpTo).toBe('C-2');
+        expect(res.result.leveledUpFrom).toBe('B-1');
+        expect(res.result.leveledUpTo).toBe('B-2');
       }
     }
 
     prof = data.profiles.find((p) => p.id === profileId)!;
-    expect(prof.currentStepId).toBe('C-2');
+    expect(prof.currentStepId).toBe('B-2');
   });
 });

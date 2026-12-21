@@ -15,8 +15,10 @@ import {
   decodeTransferCode,
   encodeCompactUrlSnapshot,
   encodeTransferCode,
+  enforceFixedProfiles,
   scoreAppData,
 } from '../../utils/persistence';
+import { mergeAppDataStates } from '../../utils/cloudSync';
 import { getWeekKey, parseDateKey } from '../../utils/dateHelpers';
 
 function line(x0: number, y0: number, x1: number, y1: number, n = 12): Stroke {
@@ -230,5 +232,72 @@ describe('Kindle Fire Persistence: 20-Digit Transfer Code & Compact URL Snapshot
     expect(decoded).not.toBeNull();
     expect(decoded!.profiles[0].points).toBe(data.profiles[0].points);
     expect(scoreAppData(decoded)).toBeGreaterThan(scoreAppData(createDefaultAppData()));
+  });
+
+  it('enforces fixed profiles (光希/将生/環) and supports 1歳 transfer code + conflict-free cloud merge', () => {
+    const base = createDefaultAppData();
+    expect(base.profiles.map((p) => `${p.name}(${p.gradeLabel})`)).toEqual([
+      '光希(小2)',
+      '将生(年長)',
+      '環(1歳)',
+    ]);
+
+    // Legacy profile migration preserves points while fixing names & grades
+    const legacyProfiles = base.profiles.map((p, idx) => ({
+      ...p,
+      name: `こども ${idx + 1}`,
+      gradeLabel: idx === 0 ? '小3' : idx === 1 ? '小1' : '小5',
+      points: idx === 0 ? 120 : 0,
+    }));
+    const migrated = enforceFixedProfiles(legacyProfiles);
+    expect(migrated.map((p) => `${p.name}(${p.gradeLabel})`)).toEqual([
+      '光希(小2)',
+      '将生(年長)',
+      '環(1歳)',
+    ]);
+    expect(migrated[0].points).toBe(120);
+
+    // Transfer code round-trip for 環 (1歳)
+    const tamaki = base.profiles[2];
+    const tamakiCode = encodeTransferCode({ ...tamaki, points: 55 }, '2026-12-21', 3);
+    const tamakiDecoded = decodeTransferCode(tamakiCode);
+    expect(tamakiDecoded).not.toBeNull();
+    expect(tamakiDecoded!.gradeLabel).toBe('1歳');
+    expect(tamakiDecoded!.points).toBe(55);
+
+    // Concurrent tablet merge: Tablet A completes drill for 光希, Tablet B completes drill for 将生
+    const makeAttempts = (stepId: string) =>
+      generateStepProblemSet(stepId, PROBLEMS_PER_SET).map((problem) => ({
+        problem,
+        userFirstAnswer: 'ok',
+        isCorrectFirstTry: true,
+        isUnreducedFraction: false,
+        elapsedMs: 1800,
+        usedScratchpad: false,
+      }));
+
+    const tabletA = applyDrillCompletion(base, 'child-1', {
+      mode: 'standard',
+      stepId: 'B-1',
+      elapsedSec: 50,
+      attempts: makeAttempts('B-1'),
+      dateKey: '2026-12-21',
+    }).nextData;
+
+    const tabletB = applyDrillCompletion(base, 'child-2', {
+      mode: 'standard',
+      stepId: 'A-1',
+      elapsedSec: 40,
+      attempts: makeAttempts('A-1'),
+      dateKey: '2026-12-21',
+    }).nextData;
+
+    const merged = mergeAppDataStates(tabletA, tabletB);
+    const koki = merged.profiles.find((p) => p.id === 'child-1')!;
+    const masaki = merged.profiles.find((p) => p.id === 'child-2')!;
+    expect(koki.points).toBeGreaterThan(0);
+    expect(koki.dailyHistory['2026-12-21']?.stickersEarned).toBe(1);
+    expect(masaki.points).toBeGreaterThan(0);
+    expect(masaki.dailyHistory['2026-12-21']?.stickersEarned).toBe(1);
   });
 });

@@ -69,16 +69,25 @@ export interface ChildProfile {
   dailyHistory: Record<string, DailyActivity>;
   recentAttemptLogs: QuestionAttemptLog[];
   createdAt: string;
+  updatedAt?: string;
 }
 
 export type StickerRule = 'per_set_up_to_5' | 'all_5_required';
 export type InputMode = 'numpad' | 'handwriting';
+
+export interface CloudSyncConfig {
+  provider: 'none' | 'supabase' | 'firebase';
+  url: string;
+  apiKey: string;
+  roomId: string;
+}
 
 export interface AppSettings {
   stickerRule: StickerRule;
   inputMode: InputMode;
   showTimerDuringDrill: boolean;
   soundEnabled: boolean;
+  cloudSync?: CloudSyncConfig;
 }
 
 export interface AppData {

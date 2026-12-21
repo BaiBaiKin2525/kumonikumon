@@ -30,10 +30,20 @@ import {
 import { formatExpectedAnswer } from '../utils/mathHelpers';
 
 import {
+  CloudSyncStatus,
+  getDefaultCloudSyncConfig,
+  isCloudSyncConfigured,
+  mergeAppDataStates,
+  pullCloudState,
+  pushCloudState,
+} from '../utils/cloudSync';
+import {
   DecodedTransferCode,
+  FIXED_PROFILES_SPEC,
   STORAGE_KEY,
   StorageHealth,
   applyTransferCodeToProfile,
+  enforceFixedProfiles,
   hydrateBestAppData,
   saveAppDataMultiLayer,
 } from '../utils/persistence';
@@ -43,7 +53,7 @@ const MAX_RECENT_LOGS = 2000;
 const MAX_LEDGER_ITEMS = 200;
 
 export const AVATAR_CHOICES = ['🦊', '🐰', '🐻', '🦁', '🐼', '🐨', '🐯', '🐸'];
-export const GRADE_CHOICES = ['年長', '小1', '小2', '小3', '小4', '小5', '小6'];
+export const GRADE_CHOICES = ['1歳', '年長', '小1', '小2', '小3', '小4', '小5', '小6'];
 
 function makeId(prefix: string): string {
   return `${prefix}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
@@ -74,39 +84,28 @@ export function createProfile(params: {
 }
 
 export function createDefaultAppData(): AppData {
-  const p1 = createProfile({
-    id: 'child-1',
-    name: 'こども 1',
-    avatar: '🦊',
-    gradeLabel: '小3',
-    currentStepId: 'C-1',
-  });
-  const p2 = createProfile({
-    id: 'child-2',
-    name: 'こども 2',
-    avatar: '🐰',
-    gradeLabel: '小1',
-    currentStepId: 'A-1',
-  });
-  const p3 = createProfile({
-    id: 'child-3',
-    name: 'こども 3',
-    avatar: '🐻',
-    gradeLabel: '小5',
-    currentStepId: 'G-1',
-  });
+  const profiles = FIXED_PROFILES_SPEC.map((spec) =>
+    createProfile({
+      id: spec.id,
+      name: spec.name,
+      avatar: spec.avatar,
+      gradeLabel: spec.gradeLabel,
+      currentStepId: spec.defaultStepId,
+    })
+  );
 
   return {
     version: 1,
     revision: 1,
     updatedAt: new Date().toISOString(),
-    activeProfileId: p1.id,
-    profiles: [p1, p2, p3],
+    activeProfileId: profiles[0].id,
+    profiles,
     settings: {
       stickerRule: 'per_set_up_to_5',
       inputMode: 'numpad',
       showTimerDuringDrill: true,
       soundEnabled: true,
+      cloudSync: getDefaultCloudSyncConfig(),
     },
   };
 }
@@ -119,13 +118,22 @@ export function loadAppData(): AppData {
     if (!parsed || !Array.isArray(parsed.profiles) || parsed.profiles.length === 0) {
       return createDefaultAppData();
     }
+    const fixedProfiles = enforceFixedProfiles(parsed.profiles);
+    const defaultCloud = getDefaultCloudSyncConfig();
     return {
       ...parsed,
+      activeProfileId: fixedProfiles.some((p) => p.id === parsed.activeProfileId)
+        ? parsed.activeProfileId
+        : fixedProfiles[0].id,
+      profiles: fixedProfiles,
       settings: {
         stickerRule: parsed.settings?.stickerRule ?? 'per_set_up_to_5',
         inputMode: parsed.settings?.inputMode ?? 'numpad',
         showTimerDuringDrill: parsed.settings?.showTimerDuringDrill ?? true,
         soundEnabled: parsed.settings?.soundEnabled ?? true,
+        cloudSync: parsed.settings?.cloudSync?.provider && parsed.settings.cloudSync.provider !== 'none'
+          ? parsed.settings.cloudSync
+          : defaultCloud,
       },
     };
   } catch {
@@ -353,6 +361,7 @@ export function applyDrillCompletion(
     weakPool: nextWeakPool,
     dailyHistory: nextDailyHistory,
     recentAttemptLogs: nextLogs,
+    updatedAt: nowIso,
   };
 
   const nextData: AppData = {
@@ -454,24 +463,85 @@ export function useAppStore() {
     persistedGranted: false,
     hydratedFrom: 'localStorage',
   });
+  const [cloudStatus, setCloudStatus] = useState<CloudSyncStatus>(() =>
+    isCloudSyncConfigured(data.settings.cloudSync) ? 'syncing' : 'disabled'
+  );
+  const [cloudError, setCloudError] = useState<string | null>(null);
   const dataRef = useRef<AppData>(data);
   const hydratedRef = useRef(false);
+  const syncingRef = useRef(false);
   dataRef.current = data;
 
-  // Hydrate best snapshot from localStorage / IndexedDB / CacheStorage / URL hash
+  const syncWithCloud = useCallback(async (pushAfterMerge: boolean, overrideData?: AppData) => {
+    const baseData = overrideData ?? dataRef.current;
+    const cfg = baseData.settings.cloudSync ?? getDefaultCloudSyncConfig();
+    if (!isCloudSyncConfigured(cfg)) {
+      setCloudStatus('disabled');
+      setCloudError(null);
+      return;
+    }
+    if (syncingRef.current) return;
+    syncingRef.current = true;
+    setCloudStatus('syncing');
+    setCloudError(null);
+    try {
+      const remote = await pullCloudState(cfg);
+      const merged = remote ? mergeAppDataStates(baseData, remote) : baseData;
+      if (remote) {
+        dataRef.current = merged;
+        setData(merged);
+      }
+      if (pushAfterMerge || !remote) {
+        await pushCloudState(cfg, merged);
+      }
+      setCloudStatus('synced');
+    } catch (err) {
+      setCloudStatus('error');
+      setCloudError(err instanceof Error ? err.message : 'クラウド同期に失敗しました');
+    } finally {
+      syncingRef.current = false;
+    }
+  }, []);
+
+  // Hydrate best snapshot from localStorage / IndexedDB / CacheStorage / URL hash, then cloud
   useEffect(() => {
     let active = true;
     hydrateBestAppData(dataRef.current).then(({ data: bestData, health }) => {
       if (!active) return;
+      const defaultCloud = getDefaultCloudSyncConfig();
+      const withCloud: AppData = {
+        ...bestData,
+        settings: {
+          ...bestData.settings,
+          cloudSync:
+            bestData.settings.cloudSync && bestData.settings.cloudSync.provider !== 'none'
+              ? bestData.settings.cloudSync
+              : defaultCloud,
+        },
+      };
       hydratedRef.current = true;
-      dataRef.current = bestData;
-      setData(bestData);
+      dataRef.current = withCloud;
+      setData(withCloud);
       setStorageHealth(health);
+      if (isCloudSyncConfigured(withCloud.settings.cloudSync)) {
+        syncWithCloud(true, withCloud);
+      }
     });
     return () => {
       active = false;
     };
-  }, []);
+  }, [syncWithCloud]);
+
+  // Pull latest progress when returning to the browser tab
+  useEffect(() => {
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && hydratedRef.current) {
+        syncWithCloud(false);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [syncWithCloud]);
 
   // Persist across all storage engines + URL hash whenever data changes
   useEffect(() => {
@@ -489,45 +559,35 @@ export function useAppStore() {
   const activeProfile =
     data.profiles.find((p) => p.id === data.activeProfileId) ?? data.profiles[0];
 
-  const selectProfile = useCallback((profileId: string) => {
-    setData((prev) => ({ ...prev, activeProfileId: profileId }));
-  }, []);
-
-  const addProfile = useCallback(
-    (params: { name: string; avatar: string; gradeLabel: string; currentStepId: string }) => {
-      const created = createProfile(params);
-      setData((prev) => ({
-        ...prev,
-        activeProfileId: created.id,
-        profiles: [...prev.profiles, created],
-      }));
+  const selectProfile = useCallback(
+    (profileId: string) => {
+      setData((prev) => ({ ...prev, activeProfileId: profileId }));
+      if (isCloudSyncConfigured(dataRef.current.settings.cloudSync)) {
+        syncWithCloud(false);
+      }
     },
-    []
+    [syncWithCloud]
   );
 
   const updateProfile = useCallback(
-    (profileId: string, patch: Partial<Pick<ChildProfile, 'name' | 'avatar' | 'gradeLabel' | 'currentStepId'>>) => {
-      setData((prev) => ({
-        ...prev,
-        profiles: prev.profiles.map((p) => (p.id === profileId ? { ...p, ...patch } : p)),
-      }));
-    },
-    []
-  );
-
-  const deleteProfile = useCallback((profileId: string) => {
-    setData((prev) => {
-      if (prev.profiles.length <= 1) return prev;
-      const filtered = prev.profiles.filter((p) => p.id !== profileId);
-      const nextActive =
-        prev.activeProfileId === profileId ? filtered[0].id : prev.activeProfileId;
-      return {
-        ...prev,
-        activeProfileId: nextActive,
-        profiles: filtered,
+    (profileId: string, patch: Partial<Pick<ChildProfile, 'currentStepId'>>) => {
+      const nowIso = new Date().toISOString();
+      const next: AppData = {
+        ...dataRef.current,
+        revision: (dataRef.current.revision ?? 1) + 1,
+        updatedAt: nowIso,
+        profiles: dataRef.current.profiles.map((p) =>
+          p.id === profileId ? { ...p, ...patch, updatedAt: nowIso } : p
+        ),
       };
-    });
-  }, []);
+      dataRef.current = next;
+      setData(next);
+      if (isCloudSyncConfigured(next.settings.cloudSync)) {
+        syncWithCloud(true, next);
+      }
+    },
+    [syncWithCloud]
+  );
 
   const updateSettings = useCallback((patch: Partial<AppSettings>) => {
     setData((prev) => {
@@ -555,13 +615,19 @@ export function useAppStore() {
     });
   }, []);
 
-  const completeDrill = useCallback((input: CompleteDrillInput): DrillSessionResult => {
-    const current = dataRef.current;
-    const { nextData, result } = applyDrillCompletion(current, current.activeProfileId, input);
-    dataRef.current = nextData;
-    setData(nextData);
-    return result;
-  }, []);
+  const completeDrill = useCallback(
+    (input: CompleteDrillInput): DrillSessionResult => {
+      const current = dataRef.current;
+      const { nextData, result } = applyDrillCompletion(current, current.activeProfileId, input);
+      dataRef.current = nextData;
+      setData(nextData);
+      if (isCloudSyncConfigured(nextData.settings.cloudSync)) {
+        syncWithCloud(true, nextData);
+      }
+      return result;
+    },
+    [syncWithCloud]
+  );
 
   const importBackupData = useCallback((rawJson: string): { ok: boolean; error?: string } => {
     try {
@@ -569,23 +635,44 @@ export function useAppStore() {
       if (!parsed || !Array.isArray(parsed.profiles) || parsed.profiles.length === 0) {
         return { ok: false, error: '有効なバックアップデータではありません' };
       }
-      setData(parsed);
+      const fixedProfiles = enforceFixedProfiles(parsed.profiles);
+      setData({
+        ...parsed,
+        activeProfileId: fixedProfiles.some((p) => p.id === parsed.activeProfileId)
+          ? parsed.activeProfileId
+          : fixedProfiles[0].id,
+        profiles: fixedProfiles,
+      });
       return { ok: true };
     } catch {
       return { ok: false, error: 'JSONの読み込みに失敗しました' };
     }
   }, []);
 
-  const applyTransferCode = useCallback((decoded: DecodedTransferCode) => {
-    setData((prev) => ({
-      ...prev,
-      revision: (prev.revision ?? 1) + 1,
-      updatedAt: new Date().toISOString(),
-      profiles: prev.profiles.map((p) =>
-        p.id === prev.activeProfileId ? applyTransferCodeToProfile(p, decoded, prev.settings) : p
-      ),
-    }));
-  }, []);
+  const applyTransferCode = useCallback(
+    (decoded: DecodedTransferCode) => {
+      const nowIso = new Date().toISOString();
+      const prev = dataRef.current;
+      const next: AppData = {
+        ...prev,
+        revision: (prev.revision ?? 1) + 1,
+        updatedAt: nowIso,
+        profiles: enforceFixedProfiles(
+          prev.profiles.map((p) =>
+            p.id === prev.activeProfileId
+              ? { ...applyTransferCodeToProfile(p, decoded, prev.settings), updatedAt: nowIso }
+              : p
+          )
+        ),
+      };
+      dataRef.current = next;
+      setData(next);
+      if (isCloudSyncConfigured(next.settings.cloudSync)) {
+        syncWithCloud(true, next);
+      }
+    },
+    [syncWithCloud]
+  );
 
   const resetAllData = useCallback(() => {
     setData(createDefaultAppData());
@@ -595,10 +682,11 @@ export function useAppStore() {
     data,
     activeProfile,
     storageHealth,
+    cloudStatus,
+    cloudError,
+    syncNow: () => syncWithCloud(true),
     selectProfile,
-    addProfile,
     updateProfile,
-    deleteProfile,
     updateSettings,
     completeDrill,
     applyTransferCode,

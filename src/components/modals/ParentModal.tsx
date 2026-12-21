@@ -122,26 +122,36 @@ export const ParentModal: React.FC<ParentModalProps> = ({
             </div>
           </div>
 
-          {/* Manual step override */}
+          {/* Manual step override for all 3 children */}
           <div style={{ background: '#f8fafc', borderRadius: 14, padding: 14, border: '1px solid #e2e8f0' }}>
-            <div style={{ fontSize: 14, fontWeight: 900, marginBottom: 8 }}>
-              🎯 {activeProfile.name} の現在のステップを手動変更
+            <div style={{ fontSize: 14, fontWeight: 900, marginBottom: 10 }}>
+              🎯 現在のステップを手動変更
             </div>
-            <select
-              className="input-text"
-              value={activeProfile.currentStepId}
-              onChange={(e) => onUpdateCurrentStep(activeProfile.id, e.target.value)}
-            >
-              {STAGES.map((st) => (
-                <optgroup key={st.id} label={st.name}>
-                  {st.steps.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.id}：{s.title}
-                    </option>
-                  ))}
-                </optgroup>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+              {data.profiles.map((prof) => (
+                <div key={prof.id} style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                  <span style={{ minWidth: 110, fontSize: 13, fontWeight: 800 }}>
+                    {prof.avatar} {prof.name}（{prof.gradeLabel}）
+                  </span>
+                  <select
+                    className="input-text"
+                    style={{ flex: 1, minWidth: 200 }}
+                    value={prof.currentStepId}
+                    onChange={(e) => onUpdateCurrentStep(prof.id, e.target.value)}
+                  >
+                    {STAGES.map((st) => (
+                      <optgroup key={st.id} label={st.name}>
+                        {st.steps.map((s) => (
+                          <option key={s.id} value={s.id}>
+                            {s.id}：{s.title}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                </div>
               ))}
-            </select>
+            </div>
           </div>
 
           {/* AI Readiness Telemetry Preview */}
