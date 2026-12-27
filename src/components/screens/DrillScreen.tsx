@@ -51,6 +51,7 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
   const [overlayMark, setOverlayMark] = useState<'ok' | 'ng' | null>(null);
   const [showQuitConfirm, setShowQuitConfirm] = useState(false);
   const [memoCollapsed, setMemoCollapsed] = useState(false);
+  const [hintOpen, setHintOpen] = useState(false);
 
   const [elapsedSec, setElapsedSec] = useState(0);
   const sessionStartRef = useRef(Date.now());
@@ -77,6 +78,7 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
     setActiveSlot('primary');
     setBanner(null);
     setOverlayMark(null);
+    setHintOpen(false);
     questionStartRef.current = Date.now();
     usedScratchpadRef.current = false;
     unreducedFlagRef.current = false;
@@ -368,9 +370,17 @@ export const DrillScreen: React.FC<DrillScreenProps> = ({
             />
 
             {currentProblem.hint && !banner && (
-              <div style={{ marginTop: 6, fontSize: 12, color: '#64748b', fontWeight: 700 }}>
-                💡 {currentProblem.hint}
-              </div>
+              currentProblem.autoShowHint || hintOpen ? (
+                <div className="problem-hint-box">💡 {currentProblem.hint}</div>
+              ) : (
+                <FastTapButton
+                  className="hint-toggle-btn"
+                  soundEnabled={soundEnabled}
+                  onTap={() => setHintOpen(true)}
+                >
+                  💡 ヒントを見る
+                </FastTapButton>
+              )
             )}
 
             {banner && (

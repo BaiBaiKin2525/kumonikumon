@@ -5,7 +5,7 @@ import {
   getStreakDays,
   getWeeklyStickerSummary,
 } from '../../store/useAppStore';
-import { generateStepProblemSet } from '../index';
+import { ALL_STEPS, STAGES, generateStepProblemSet } from '../index';
 import { PROBLEMS_PER_SET } from '../../types/curriculum';
 import { Point, Stroke } from '../../utils/digitFeatures';
 import { recognizeHandwrittenNumber } from '../../utils/handwritingRecognizer';
@@ -299,5 +299,48 @@ describe('Kindle Fire Persistence: 20-Digit Transfer Code & Compact URL Snapshot
     expect(koki.dailyHistory['2026-12-21']?.stickersEarned).toBe(1);
     expect(masaki.points).toBeGreaterThan(0);
     expect(masaki.dailyHistory['2026-12-21']?.stickersEarned).toBe(1);
+  });
+
+  it('round-trips v2 20-digit transfer code for step index > 63 (J-5)', () => {
+    const base = createDefaultAppData();
+    const j5Idx = ALL_STEPS.findIndex((s) => s.id === 'J-5');
+    expect(j5Idx).toBeGreaterThan(63);
+
+    const profile = { ...base.profiles[0], currentStepId: 'J-5', points: 420 };
+    const code = encodeTransferCode(profile, '2026-12-27', 5);
+    expect(code.replace(/-/g, '')).toHaveLength(20);
+
+    const decoded = decodeTransferCode(code);
+    expect(decoded).not.toBeNull();
+    expect(decoded!.stepId).toBe('J-5');
+    expect(decoded!.points).toBe(420);
+    expect(decoded!.streakDays).toBe(5);
+  });
+
+  it('provides 20 progressive Stage G fraction steps with visual bars and 通分 hints', () => {
+    const stageG = STAGES.find((s) => s.id === 'G');
+    expect(stageG).toBeDefined();
+    expect(stageG!.steps).toHaveLength(20);
+    expect(stageG!.steps[0].id).toBe('G-1');
+    expect(stageG!.steps[19].id).toBe('G-20');
+
+    // G-1: visual fraction bar tokens
+    const g1 = generateStepProblemSet('G-1', PROBLEMS_PER_SET);
+    expect(g1).toHaveLength(PROBLEMS_PER_SET);
+    expect(g1.every((p) => p.tokens.some((t) => t.kind === 'fracBar'))).toBe(true);
+
+    // G-6 (等しい分数 □) & G-11 (通分の分母さがし): integer answers
+    for (const stepId of ['G-6', 'G-11']) {
+      const set = generateStepProblemSet(stepId, PROBLEMS_PER_SET);
+      expect(set).toHaveLength(PROBLEMS_PER_SET);
+      expect(set.every((p) => p.answer.type === 'integer')).toBe(true);
+    }
+
+    // G-12..G-17 (通分たし算・ひき算): concrete hints present on every problem
+    for (const stepId of ['G-12', 'G-13', 'G-14', 'G-15', 'G-16', 'G-17']) {
+      const set = generateStepProblemSet(stepId, PROBLEMS_PER_SET);
+      expect(set).toHaveLength(PROBLEMS_PER_SET);
+      expect(set.every((p) => Boolean(p.hint && p.hint.length > 0))).toBe(true);
+    }
   });
 });

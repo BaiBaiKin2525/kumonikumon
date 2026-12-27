@@ -11,6 +11,7 @@ export type AnswerValue =
 export type MathToken =
   | { kind: 'text'; text: string }
   | { kind: 'frac'; whole?: number; num: number | string; den: number | string }
+  | { kind: 'fracBar'; total: number; shaded: number }
   | { kind: 'box' };
 
 export interface Problem {
@@ -24,6 +25,7 @@ export interface Problem {
   answer: AnswerValue;
   skillTags: string[];
   hint?: string;
+  autoShowHint?: boolean;
 }
 
 export interface StepDef {

@@ -1,10 +1,11 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Award,
   BookOpen,
   ChevronLeft,
   ChevronRight,
   Flame,
+  Home,
   KeyRound,
   Map as MapIcon,
   Play,
@@ -12,6 +13,7 @@ import {
   Settings,
   Sparkles,
 } from 'lucide-react';
+import { FastTapButton } from '../common/FastTapButton';
 import { STAGES, getStageById, getStepById } from '../../curriculum';
 import { masteryAssessor } from '../../services/masteryAssessor';
 import {
@@ -32,6 +34,9 @@ import {
 
 interface HomeScreenProps {
   profile: ChildProfile;
+  profiles: ChildProfile[];
+  soundEnabled: boolean;
+  onSelectProfile: (profileId: string) => void;
   onStartStandardDrill: (stepId: string) => void;
   onStartFreeDrill: (stepId: string) => void;
   onStartWeaknessDrill: () => void;
@@ -52,6 +57,9 @@ const STATUS_LABELS: Record<string, string> = {
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
   profile,
+  profiles,
+  soundEnabled,
+  onSelectProfile,
   onStartStandardDrill,
   onStartFreeDrill,
   onStartWeaknessDrill,
@@ -66,6 +74,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   const [tab, setTab] = useState<HomeTab>('today');
   const [selectedStageId, setSelectedStageId] = useState<StageId>(currentStep.stageId);
   const [selectedWeekKey, setSelectedWeekKey] = useState<string>(() => getWeekKey());
+
+  useEffect(() => {
+    setSelectedStageId(getStepById(profile.currentStepId).stageId);
+  }, [profile.id, profile.currentStepId]);
 
   const todayKey = getDateKey();
   const thisWeekKey = getWeekKey();
@@ -96,12 +108,32 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
       {/* Top Bar */}
       <header className="topbar">
         <div className="topbar-left">
-          <button type="button" className="profile-pill" onClick={onSwitchProfile}>
-            <span className="avatar-circle">{profile.avatar}</span>
-            <span>{profile.name}</span>
-            <span style={{ fontSize: 12, color: '#64748b' }}>({profile.gradeLabel})</span>
-            <span className="switch-tag">こうたい</span>
-          </button>
+          <div className="sibling-switcher" role="group" aria-label="こども切替">
+            {profiles.map((p) => {
+              const isActive = p.id === profile.id;
+              return (
+                <FastTapButton
+                  key={p.id}
+                  className={`sibling-tab ${isActive ? 'active' : ''}`}
+                  soundEnabled={soundEnabled}
+                  onTap={() => onSelectProfile(p.id)}
+                >
+                  <span>{p.avatar}</span>
+                  <span>{p.name}</span>
+                  <span className="sibling-grade">({p.gradeLabel})</span>
+                </FastTapButton>
+              );
+            })}
+          </div>
+          <FastTapButton
+            className="icon-btn"
+            soundEnabled={soundEnabled}
+            onTap={onSwitchProfile}
+            aria-label="スタート画面へもどる"
+          >
+            <Home size={14} />
+            はじめへ
+          </FastTapButton>
         </div>
 
         <div className="topbar-stats">
@@ -110,43 +142,43 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             🌟 きょう {todayStickers}/{DAILY_DRILL_GOAL}まい（今週 {thisWeekSummary.totalStickers}まい）
           </span>
           <span className="stat-chip points">⭐ {profile.points} pt</span>
-          <button type="button" className="icon-btn" onClick={onOpenSyncModal}>
+          <FastTapButton className="icon-btn" soundEnabled={soundEnabled} onTap={onOpenSyncModal}>
             <KeyRound size={15} />
             きろく引き継ぎ
-          </button>
-          <button type="button" className="icon-btn" onClick={onOpenParentModal}>
+          </FastTapButton>
+          <FastTapButton className="icon-btn" soundEnabled={soundEnabled} onTap={onOpenParentModal}>
             <Settings size={15} />
             ほごしゃ
-          </button>
+          </FastTapButton>
         </div>
       </header>
 
       {/* Navigation Tabs */}
       <nav className="nav-tabs" aria-label="メニュー">
-        <button
-          type="button"
+        <FastTapButton
           className={`nav-tab ${tab === 'today' ? 'active' : ''}`}
-          onClick={() => setTab('today')}
+          soundEnabled={soundEnabled}
+          onTap={() => setTab('today')}
         >
           <BookOpen size={17} />
           きょうの学習
-        </button>
-        <button
-          type="button"
+        </FastTapButton>
+        <FastTapButton
           className={`nav-tab ${tab === 'map' ? 'active' : ''}`}
-          onClick={() => setTab('map')}
+          soundEnabled={soundEnabled}
+          onTap={() => setTab('map')}
         >
           <MapIcon size={17} />
           ステップ一覧（A〜J）
-        </button>
-        <button
-          type="button"
+        </FastTapButton>
+        <FastTapButton
           className={`nav-tab ${tab === 'stickers' ? 'active' : ''}`}
-          onClick={() => setTab('stickers')}
+          soundEnabled={soundEnabled}
+          onTap={() => setTab('stickers')}
         >
           <Award size={17} />
           週間シール帳・苦手分析
-        </button>
+        </FastTapButton>
       </nav>
 
       {/* TAB 1: TODAY'S LEARNING */}
@@ -255,19 +287,51 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                 </div>
               </div>
 
-              <button
-                type="button"
+              <FastTapButton
                 className="btn-primary"
                 style={{ width: '100%', padding: '16px 24px', fontSize: 19 }}
-                onClick={() => onStartStandardDrill(currentStep.id)}
+                soundEnabled={soundEnabled}
+                onTap={() => onStartStandardDrill(currentStep.id)}
               >
                 <Play size={22} fill="currentColor" />
                 このプリントを はじめる（20問）
-              </button>
+              </FastTapButton>
             </section>
 
-            {/* Right Column: Weakness & Free Repetition */}
+            {/* Right Column: Fraction Course, Weakness & Free Repetition */}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              <section
+                className="card"
+                style={{
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 10,
+                  borderLeft: '6px solid #16a34a',
+                  background: '#f0fdf4',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+                  <span style={{ fontSize: 17, fontWeight: 900, color: '#15803d' }}>
+                    🍰 分数とっくんコース
+                  </span>
+                  <span className="status-badge mastered">全20ステップ</span>
+                </div>
+                <p style={{ margin: 0, fontSize: 13, color: '#166534' }}>
+                  図でわかる分数のきほんから、同分母のたし算・ひき算、等しい分数、約分、通分までスモールステップで練習できます。
+                </p>
+                <FastTapButton
+                  className="btn-primary"
+                  style={{ background: '#16a34a', padding: '11px 16px', fontSize: 15 }}
+                  soundEnabled={soundEnabled}
+                  onTap={() => {
+                    setSelectedStageId('G');
+                    setTab('map');
+                  }}
+                >
+                  分数（Stage G）をえらぶ
+                </FastTapButton>
+              </section>
+
               <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <span style={{ fontSize: 17, fontWeight: 900, color: '#c2410c' }}>
@@ -307,10 +371,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   </div>
                 )}
 
-                <button type="button" className="btn-accent" onClick={onStartWeaknessDrill}>
+                <FastTapButton
+                  className="btn-accent"
+                  soundEnabled={soundEnabled}
+                  onTap={onStartWeaknessDrill}
+                >
                   <Sparkles size={17} />
                   苦手をあつめて 20問スタート
-                </button>
+                </FastTapButton>
               </section>
 
               <section className="card" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -319,11 +387,15 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                   好きな単元を くり返し反復
                 </div>
                 <p style={{ margin: 0, fontSize: 13, color: '#64748b' }}>
-                  「九九だけもう1回」「逆算だけ特訓」など、A〜J のどのステップも何度でも練習できます。
+                  「九九だけもう1回」「分数だけ特訓」など、A〜J のどのステップも何度でも練習できます。
                 </p>
-                <button type="button" className="btn-secondary" onClick={() => setTab('map')}>
+                <FastTapButton
+                  className="btn-secondary"
+                  soundEnabled={soundEnabled}
+                  onTap={() => setTab('map')}
+                >
                   ステップ一覧（A〜J）をみる
-                </button>
+                </FastTapButton>
               </section>
             </div>
           </div>

@@ -31,6 +31,22 @@ export const MathExpression: React.FC<MathExpressionProps> = ({
             </span>
           );
         }
+        if (tok.kind === 'fracBar') {
+          return (
+            <span
+              key={idx}
+              className="frac-bar-wrap"
+              aria-label={`${tok.total}こに分けたうちの${tok.shaded}こ分`}
+            >
+              {Array.from({ length: tok.total }, (_, cIdx) => (
+                <span
+                  key={cIdx}
+                  className={`frac-bar-cell ${cIdx < tok.shaded ? 'shaded' : ''}`}
+                />
+              ))}
+            </span>
+          );
+        }
         return (
           <span key={idx} className="math-frac">
             {tok.whole !== undefined && <span className="math-frac-whole">{tok.whole}</span>}

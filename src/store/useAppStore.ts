@@ -457,8 +457,33 @@ export function getStreakDays(profile: ChildProfile, todayKey: string = getDateK
   return streak;
 }
 
+const SESSION_ACTIVE_PROFILE_KEY = 'sansu_active_profile_id';
+
+function readSessionProfileId(): string | null {
+  try {
+    return sessionStorage.getItem(SESSION_ACTIVE_PROFILE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function writeSessionProfileId(profileId: string): void {
+  try {
+    sessionStorage.setItem(SESSION_ACTIVE_PROFILE_KEY, profileId);
+  } catch {
+    // Ignore storage restriction
+  }
+}
+
 export function useAppStore() {
-  const [data, setData] = useState<AppData>(() => loadAppData());
+  const [data, setData] = useState<AppData>(() => {
+    const loaded = loadAppData();
+    const sessionPid = readSessionProfileId();
+    if (sessionPid && loaded.profiles.some((p) => p.id === sessionPid)) {
+      return { ...loaded, activeProfileId: sessionPid };
+    }
+    return loaded;
+  });
   const [storageHealth, setStorageHealth] = useState<StorageHealth>({
     localStorageOk: true,
     indexedDbOk: typeof indexedDB !== 'undefined',
@@ -471,25 +496,41 @@ export function useAppStore() {
   );
   const [cloudError, setCloudError] = useState<string | null>(null);
   const dataRef = useRef<AppData>(data);
+  const selectedProfileIdRef = useRef<string>(data.activeProfileId);
+  const userSelectedInSessionRef = useRef<boolean>(readSessionProfileId() !== null);
   const hydratedRef = useRef(false);
   const syncingRef = useRef(false);
+  const pendingPushRef = useRef(false);
   dataRef.current = data;
 
   const syncWithCloud = useCallback(async (pushAfterMerge: boolean, overrideData?: AppData) => {
-    const baseData = overrideData ?? dataRef.current;
-    const cfg = baseData.settings.cloudSync ?? getDefaultCloudSyncConfig();
+    const startData = overrideData ?? dataRef.current;
+    const cfg = startData.settings.cloudSync ?? getDefaultCloudSyncConfig();
     if (!isCloudSyncConfigured(cfg)) {
       setCloudStatus('disabled');
       setCloudError(null);
       return;
     }
-    if (syncingRef.current) return;
+    if (syncingRef.current) {
+      if (pushAfterMerge) pendingPushRef.current = true;
+      return;
+    }
     syncingRef.current = true;
     setCloudStatus('syncing');
     setCloudError(null);
     try {
       const remote = await pullCloudState(cfg);
-      const merged = remote ? mergeAppDataStates(baseData, remote) : baseData;
+      // Always merge against the LATEST local state so in-flight syncs never revert profile switches or new drills
+      const latestLocal = overrideData
+        ? { ...overrideData, activeProfileId: selectedProfileIdRef.current }
+        : { ...dataRef.current, activeProfileId: selectedProfileIdRef.current };
+      const mergedRaw = remote ? mergeAppDataStates(latestLocal, remote) : latestLocal;
+      const merged: AppData = {
+        ...mergedRaw,
+        activeProfileId: mergedRaw.profiles.some((p) => p.id === selectedProfileIdRef.current)
+          ? selectedProfileIdRef.current
+          : mergedRaw.profiles[0].id,
+      };
       if (remote) {
         dataRef.current = merged;
         setData(merged);
@@ -503,6 +544,10 @@ export function useAppStore() {
       setCloudError(err instanceof Error ? err.message : 'クラウド同期に失敗しました');
     } finally {
       syncingRef.current = false;
+      if (pendingPushRef.current) {
+        pendingPushRef.current = false;
+        syncWithCloud(true);
+      }
     }
   }, []);
 
@@ -512,8 +557,17 @@ export function useAppStore() {
     hydrateBestAppData(dataRef.current).then(({ data: bestData, health }) => {
       if (!active) return;
       const defaultCloud = getDefaultCloudSyncConfig();
+      const preferredActiveId = userSelectedInSessionRef.current
+        ? selectedProfileIdRef.current
+        : bestData.activeProfileId;
+      const resolvedActiveId = bestData.profiles.some((p) => p.id === preferredActiveId)
+        ? preferredActiveId
+        : bestData.profiles[0].id;
+      selectedProfileIdRef.current = resolvedActiveId;
+
       const withCloud: AppData = {
         ...bestData,
+        activeProfileId: resolvedActiveId,
         settings: {
           ...bestData.settings,
           cloudSync:
@@ -574,8 +628,14 @@ export function useAppStore() {
 
   const selectProfile = useCallback(
     (profileId: string) => {
-      setData((prev) => ({ ...prev, activeProfileId: profileId }));
-      if (isCloudSyncConfigured(dataRef.current.settings.cloudSync)) {
+      if (!dataRef.current.profiles.some((p) => p.id === profileId)) return;
+      selectedProfileIdRef.current = profileId;
+      userSelectedInSessionRef.current = true;
+      writeSessionProfileId(profileId);
+      const next: AppData = { ...dataRef.current, activeProfileId: profileId };
+      dataRef.current = next;
+      setData(next);
+      if (isCloudSyncConfigured(next.settings.cloudSync)) {
         syncWithCloud(false);
       }
     },

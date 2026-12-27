@@ -1,5 +1,5 @@
 import { MathToken, Problem, StageDef, StageId } from '../../types/curriculum';
-import { formatScaledDecimal, gcd, pick, randInt, reduceFrac } from '../../utils/mathHelpers';
+import { formatScaledDecimal, gcd, lcm, pick, randInt, reduceFrac } from '../../utils/mathHelpers';
 
 let seq = 0;
 function uid(stepId: string): string {
@@ -49,7 +49,8 @@ function makeIntProblem(
   value: number,
   skillTags: string[],
   tokens?: MathToken[],
-  hint?: string
+  hint?: string,
+  autoShowHint?: boolean
 ): Problem {
   return {
     id: uid(stepId),
@@ -62,6 +63,7 @@ function makeIntProblem(
     answer: { type: 'integer', value },
     skillTags,
     hint,
+    autoShowHint,
   };
 }
 
@@ -74,7 +76,8 @@ function makeFracProblem(
   num: number,
   den: number,
   skillTags: string[],
-  hint?: string
+  hint?: string,
+  autoShowHint?: boolean
 ): Problem {
   const r = reduceFrac(num, den);
   return {
@@ -88,6 +91,7 @@ function makeFracProblem(
     answer: { type: 'fraction', num: r.num, den: r.den },
     skillTags,
     hint,
+    autoShowHint,
   };
 }
 
@@ -309,21 +313,265 @@ export const STAGES_F_TO_J: StageDef[] = [
   },
   {
     id: 'G',
-    name: 'Stage G：分数の計算',
-    subtitle: '約分・通分・帯分数・途中約分・小数との混合まで完全網羅',
-    gradeHint: '小4〜小5',
+    name: 'Stage G：分数の計算（きほん〜通分マスター全20ステップ）',
+    subtitle: '図でわかる分数の意味・同分母加減・等しい分数・約分・段階別の通分を徹底反復',
+    gradeHint: '小2〜小5',
     color: '#16a34a',
     steps: [
       {
         id: 'G-1',
         stageId: 'G',
         order: 1,
-        title: '約分トレーニング',
-        shortTitle: '約分',
-        description: 'これ以上われない 既約分数にしよう',
-        exampleText: '12/18 = 2/3',
+        title: '分数のきほん（図を見て分数にしよう）',
+        shortTitle: '分数のきほん',
+        description: 'いくつに分けたか（分母）と いくつ分か（分子）を答えよう',
+        exampleText: '5こに分けたうちの 2こ分 ＝ 2/5',
         answerType: 'fraction',
         targetTimeSec: 120,
+        requiredClears: 3,
+        skillTags: ['frac_meaning'],
+        generate: () => {
+          const pairs: [number, number][] = [];
+          for (let d = 3; d <= 10; d++) {
+            for (let n = 1; n < d; n++) {
+              if (gcd(n, d) === 1) pairs.push([n, d]);
+            }
+          }
+          const [n, d] = pick(pairs);
+          return makeFracProblem(
+            'G-1',
+            'G',
+            `bar:${n}/${d}`,
+            [{ kind: 'fracBar', total: d, shaded: n }, t('=')],
+            `${d}こに分けたうちの${n}こ分`,
+            n,
+            d,
+            ['frac_meaning'],
+            `下（分母）に「ぜんぶで ${d}こ」、上（分子）に「いろのついた ${n}こ」を入れよう`,
+            true
+          );
+        },
+      },
+      {
+        id: 'G-2',
+        stageId: 'G',
+        order: 2,
+        title: '同分母の たし算①（約分なし・真分数）',
+        shortTitle: '同分母＋①',
+        description: '分母はそのままで、上の分子だけたそう（約分はいらないよ）',
+        exampleText: '1/5 + 2/5 = 3/5',
+        answerType: 'fraction',
+        targetTimeSec: 130,
+        requiredClears: 3,
+        skillTags: ['frac_same_add_basic'],
+        generate: () => {
+          const dens = [3, 5, 7, 8, 9, 10, 11];
+          for (let attempt = 0; attempt < 80; attempt++) {
+            const d = pick(dens);
+            const a = randInt(1, d - 2);
+            const b = randInt(1, d - 1 - a);
+            if (gcd(a + b, d) === 1) {
+              return makeFracProblem(
+                'G-2',
+                'G',
+                `add-basic:${a}/${d}+${b}/${d}`,
+                [frac(a, d), t('+'), frac(b, d), t('=')],
+                `${a}/${d} + ${b}/${d}`,
+                a + b,
+                d,
+                ['frac_same_add_basic'],
+                `分母の ${d} はそのままで、分子の ${a} ＋ ${b} を計算しよう`,
+                true
+              );
+            }
+          }
+          return makeFracProblem('G-2', 'G', 'add-basic:1/5+2/5', [frac(1, 5), t('+'), frac(2, 5), t('=')], '1/5 + 2/5', 3, 5, ['frac_same_add_basic'], undefined, true);
+        },
+      },
+      {
+        id: 'G-3',
+        stageId: 'G',
+        order: 3,
+        title: '同分母の たし算②（仮分数・約分なし）',
+        shortTitle: '同分母＋②',
+        description: '分子が分母より大きくなっても、仮分数のままでOK！',
+        exampleText: '3/5 + 4/5 = 7/5',
+        answerType: 'fraction',
+        targetTimeSec: 140,
+        requiredClears: 3,
+        skillTags: ['frac_same_add_imp'],
+        generate: () => {
+          const dens = [3, 4, 5, 6, 7, 8, 9];
+          for (let attempt = 0; attempt < 80; attempt++) {
+            const d = pick(dens);
+            const a = randInt(2, d - 1);
+            const b = randInt(d - a + 1, d - 1);
+            if (gcd(a + b, d) === 1) {
+              return makeFracProblem(
+                'G-3',
+                'G',
+                `add-imp:${a}/${d}+${b}/${d}`,
+                [frac(a, d), t('+'), frac(b, d), t('=')],
+                `${a}/${d} + ${b}/${d}`,
+                a + b,
+                d,
+                ['frac_same_add_imp'],
+                `分母は ${d} のまま、分子を ${a} ＋ ${b} で計算しよう（仮分数のままでOK）`
+              );
+            }
+          }
+          return makeFracProblem('G-3', 'G', 'add-imp:3/5+4/5', [frac(3, 5), t('+'), frac(4, 5), t('=')], '3/5 + 4/5', 7, 5, ['frac_same_add_imp']);
+        },
+      },
+      {
+        id: 'G-4',
+        stageId: 'G',
+        order: 4,
+        title: '同分母の ひき算①（約分なし）',
+        shortTitle: '同分母−①',
+        description: '分母はそのままで、上の分子だけひこう',
+        exampleText: '4/5 − 1/5 = 3/5',
+        answerType: 'fraction',
+        targetTimeSec: 130,
+        requiredClears: 3,
+        skillTags: ['frac_same_sub_basic'],
+        generate: () => {
+          const dens = [3, 5, 7, 8, 9, 10, 11];
+          for (let attempt = 0; attempt < 80; attempt++) {
+            const d = pick(dens);
+            const a = randInt(2, d + 3);
+            const b = randInt(1, a - 1);
+            if (gcd(a - b, d) === 1) {
+              return makeFracProblem(
+                'G-4',
+                'G',
+                `sub-basic:${a}/${d}-${b}/${d}`,
+                [frac(a, d), t('−'), frac(b, d), t('=')],
+                `${a}/${d} − ${b}/${d}`,
+                a - b,
+                d,
+                ['frac_same_sub_basic'],
+                `分母の ${d} はそのままで、分子の ${a} − ${b} を計算しよう`,
+                true
+              );
+            }
+          }
+          return makeFracProblem('G-4', 'G', 'sub-basic:4/5-1/5', [frac(4, 5), t('−'), frac(1, 5), t('=')], '4/5 − 1/5', 3, 5, ['frac_same_sub_basic'], undefined, true);
+        },
+      },
+      {
+        id: 'G-5',
+        stageId: 'G',
+        order: 5,
+        title: '1 − 分数・整数 − 分数 の計算',
+        shortTitle: '1−分数',
+        description: '1 を 3/3 や 5/5 のように同じ分母になおしてひこう',
+        exampleText: '1 − 2/5 = 3/5 / 2 − 3/4 = 5/4',
+        answerType: 'fraction',
+        targetTimeSec: 150,
+        requiredClears: 3,
+        skillTags: ['frac_one_minus'],
+        generate: () => {
+          const dens = [3, 4, 5, 6, 7, 8, 9, 10];
+          for (let attempt = 0; attempt < 80; attempt++) {
+            const d = pick(dens);
+            const w = Math.random() < 0.7 ? 1 : 2;
+            const a = randInt(1, d - 1);
+            if (gcd(a, d) === 1) {
+              const num = w * d - a;
+              return makeFracProblem(
+                'G-5',
+                'G',
+                `int-sub:${w}-${a}/${d}`,
+                [t(`${w} −`), frac(a, d), t('=')],
+                `${w} − ${a}/${d}`,
+                num,
+                d,
+                ['frac_one_minus'],
+                `${w} は ${w * d}/${d} と同じだよ！ ${w * d}/${d} − ${a}/${d} で考えよう`,
+                true
+              );
+            }
+          }
+          return makeFracProblem('G-5', 'G', 'int-sub:1-2/5', [t('1 −'), frac(2, 5), t('=')], '1 − 2/5', 3, 5, ['frac_one_minus'], undefined, true);
+        },
+      },
+      {
+        id: 'G-6',
+        stageId: 'G',
+        order: 6,
+        title: '等しい分数をつくる（通分のじゅんび）',
+        shortTitle: '等しい分数',
+        description: '分母が何倍になったか見て、分子の □ にあてはまる数を求めよう',
+        exampleText: '2/3 = □/12 → □ = 8',
+        answerType: 'integer',
+        targetTimeSec: 140,
+        requiredClears: 3,
+        skillTags: ['frac_equiv_prep'],
+        generate: () => {
+          const dens = [2, 3, 4, 5, 6, 7, 8, 9];
+          const d = pick(dens);
+          const n = randInt(1, d - 1);
+          const k = randInt(2, 6);
+          const targetD = d * k;
+          const ans = n * k;
+          return makeIntProblem(
+            'G-6',
+            'G',
+            `${n}/${d} = □/${targetD}`,
+            ans,
+            ['frac_equiv_prep'],
+            [frac(n, d), t('='), { kind: 'frac', num: '□', den: targetD }, t('→ □ =')],
+            `分母が ${d} → ${targetD}（${k}倍）になったから、分子の ${n} も ${k}倍しよう`,
+            true
+          );
+        },
+      },
+      {
+        id: 'G-7',
+        stageId: 'G',
+        order: 7,
+        title: '約分のきほん①（2・3・5 でわる）',
+        shortTitle: '約分①',
+        description: '分子と分母を 2・3・5 でわってかんたんにしよう',
+        exampleText: '4/6 = 2/3 / 5/15 = 1/3',
+        answerType: 'fraction',
+        targetTimeSec: 130,
+        requiredClears: 3,
+        skillTags: ['frac_reduce_easy'],
+        generate: () => {
+          const den = pick([2, 3, 4, 5, 6]);
+          const candidates: number[] = [];
+          for (let n = 1; n < den; n++) {
+            if (gcd(n, den) === 1) candidates.push(n);
+          }
+          const num = pick(candidates);
+          const mult = pick([2, 3, 5]);
+          const rawN = num * mult;
+          const rawD = den * mult;
+          return makeFracProblem(
+            'G-7',
+            'G',
+            `reduce-easy:${rawN}/${rawD}`,
+            [frac(rawN, rawD), t('=')],
+            `${rawN}/${rawD} を約分`,
+            num,
+            den,
+            ['frac_reduce_easy'],
+            `分子も分母も ${mult} でわってみよう`
+          );
+        },
+      },
+      {
+        id: 'G-8',
+        stageId: 'G',
+        order: 8,
+        title: '約分のきほん②（いろいろな数でわる）',
+        shortTitle: '約分②',
+        description: 'これ以上われない 既約分数にしよう',
+        exampleText: '12/18 = 2/3 / 16/24 = 2/3',
+        answerType: 'fraction',
+        targetTimeSec: 140,
         requiredClears: 3,
         skillTags: ['frac_reduce'],
         generate: () => {
@@ -333,147 +581,446 @@ export const STAGES_F_TO_J: StageDef[] = [
             if (gcd(n, den) === 1) candidates.push(n);
           }
           const num = pick(candidates);
-          const mult = randInt(2, 8);
+          const mult = randInt(2, 9);
           const rawN = num * mult;
           const rawD = den * mult;
           return makeFracProblem(
-            'G-1',
+            'G-8',
             'G',
             `reduce:${rawN}/${rawD}`,
             [frac(rawN, rawD), t('=')],
             `${rawN}/${rawD} を約分`,
             num,
             den,
-            ['frac_reduce']
+            ['frac_reduce'],
+            `最大公約数の ${mult} で分子と分母をわろう`
           );
         },
       },
       {
-        id: 'G-2',
+        id: 'G-9',
         stageId: 'G',
-        order: 2,
-        title: '同分母の たし算・ひき算',
-        shortTitle: '同分母±',
-        description: 'こたえは かならず約分しよう',
+        order: 9,
+        title: '同分母の たし算（約分あり）',
+        shortTitle: '同分母＋(約分)',
+        description: '分子をたしたあと、かならず約分しよう',
         exampleText: '5/12 + 3/12 = 2/3',
         answerType: 'fraction',
-        targetTimeSec: 150,
+        targetTimeSec: 160,
         requiredClears: 3,
         skillTags: ['frac_same_den'],
         generate: () => {
-          for (let attempt = 0; attempt < 50; attempt++) {
-            const d = pick([4, 5, 6, 7, 8, 9, 10, 12]);
-            const isAdd = Math.random() < 0.55;
-            if (isAdd) {
-              const a = randInt(1, d - 1);
-              const b = randInt(1, d - 1);
-              const r = reduceFrac(a + b, d);
-              if (r.den > 1) {
-                return makeFracProblem(
-                  'G-2',
-                  'G',
-                  `${a}/${d}+${b}/${d}`,
-                  [frac(a, d), t('+'), frac(b, d), t('=')],
-                  `${a}/${d} + ${b}/${d}`,
-                  r.num,
-                  r.den,
-                  ['frac_same_den']
-                );
-              }
-            } else {
-              const a = randInt(3, d + 4);
-              const b = randInt(1, a - 1);
-              const r = reduceFrac(a - b, d);
-              if (r.num > 0 && r.den > 1) {
-                return makeFracProblem(
-                  'G-2',
-                  'G',
-                  `${a}/${d}-${b}/${d}`,
-                  [frac(a, d), t('−'), frac(b, d), t('=')],
-                  `${a}/${d} − ${b}/${d}`,
-                  r.num,
-                  r.den,
-                  ['frac_same_den']
-                );
-              }
+          const dens = [4, 6, 8, 9, 10, 12, 15, 16];
+          for (let attempt = 0; attempt < 90; attempt++) {
+            const d = pick(dens);
+            const a = randInt(1, d - 1);
+            const b = randInt(1, d - 1);
+            const g = gcd(a + b, d);
+            const r = reduceFrac(a + b, d);
+            if (g > 1 && r.den > 1) {
+              return makeFracProblem(
+                'G-9',
+                'G',
+                `same-add-red:${a}/${d}+${b}/${d}`,
+                [frac(a, d), t('+'), frac(b, d), t('=')],
+                `${a}/${d} + ${b}/${d}`,
+                r.num,
+                r.den,
+                ['frac_same_den'],
+                `たすと ${a + b}/${d} になるよ。分子と分母を ${g} でわって約分しよう`
+              );
             }
           }
-          return makeFracProblem('G-2', 'G', '5/12+3/12', [frac(5, 12), t('+'), frac(3, 12), t('=')], '5/12 + 3/12', 2, 3, ['frac_same_den']);
+          return makeFracProblem('G-9', 'G', 'same-add-red:5/12+3/12', [frac(5, 12), t('+'), frac(3, 12), t('=')], '5/12 + 3/12', 2, 3, ['frac_same_den']);
         },
       },
       {
-        id: 'G-3',
+        id: 'G-10',
         stageId: 'G',
-        order: 3,
-        title: '異分母の たし算・ひき算（通分）',
-        shortTitle: '通分±',
-        description: '最小公倍数で 通分してから計算しよう',
-        exampleText: '1/3 + 1/4 = 7/12',
+        order: 10,
+        title: '同分母の ひき算（約分あり）',
+        shortTitle: '同分母−(約分)',
+        description: '分子をひいたあと、かならず約分しよう',
+        exampleText: '7/8 − 3/8 = 1/2',
         answerType: 'fraction',
-        targetTimeSec: 230,
+        targetTimeSec: 160,
         requiredClears: 3,
-        skillTags: ['frac_diff_den'],
+        skillTags: ['frac_same_den'],
         generate: () => {
-          const dens = [2, 3, 4, 5, 6, 8, 9, 10, 12];
-          for (let attempt = 0; attempt < 80; attempt++) {
-            const d1 = pick(dens);
-            const d2 = pick(dens);
-            if (d1 === d2) continue;
+          const dens = [4, 6, 8, 9, 10, 12, 15, 16];
+          for (let attempt = 0; attempt < 90; attempt++) {
+            const d = pick(dens);
+            const a = randInt(3, d + 4);
+            const b = randInt(1, a - 1);
+            const diff = a - b;
+            const g = gcd(diff, d);
+            const r = reduceFrac(diff, d);
+            if (g > 1 && r.den > 1) {
+              return makeFracProblem(
+                'G-10',
+                'G',
+                `same-sub-red:${a}/${d}-${b}/${d}`,
+                [frac(a, d), t('−'), frac(b, d), t('=')],
+                `${a}/${d} − ${b}/${d}`,
+                r.num,
+                r.den,
+                ['frac_same_den'],
+                `ひくと ${diff}/${d} になるよ。分子と分母を ${g} でわって約分しよう`
+              );
+            }
+          }
+          return makeFracProblem('G-10', 'G', 'same-sub-red:7/8-3/8', [frac(7, 8), t('−'), frac(3, 8), t('=')], '7/8 − 3/8', 1, 2, ['frac_same_den']);
+        },
+      },
+      {
+        id: 'G-11',
+        stageId: 'G',
+        order: 11,
+        title: '通分の分母さがし（最小公倍数）',
+        shortTitle: '通分の分母',
+        description: '2つの分数をそろえる「いちばん小さい分母」を答えよう',
+        exampleText: '1/4 と 1/6 を通分する分母 ＝ 12',
+        answerType: 'integer',
+        targetTimeSec: 140,
+        requiredClears: 3,
+        skillTags: ['frac_lcm_prep'],
+        generate: () => {
+          const pairs: [number, number][] = [
+            [2, 3], [2, 4], [2, 5], [2, 6], [2, 7], [2, 8], [2, 9],
+            [3, 4], [3, 5], [3, 6], [3, 8], [3, 9], [3, 12],
+            [4, 5], [4, 6], [4, 8], [4, 10], [4, 12],
+            [5, 6], [5, 10], [5, 15],
+            [6, 8], [6, 9], [6, 10], [6, 12],
+            [8, 12], [9, 12], [10, 15],
+          ];
+          const [raw1, raw2] = pick(pairs);
+          const [d1, d2] = Math.random() < 0.5 ? [raw1, raw2] : [raw2, raw1];
+          const L = lcm(d1, d2);
+          return makeIntProblem(
+            'G-11',
+            'G',
+            `1/${d1} と 1/${d2} を通分する分母`,
+            L,
+            ['frac_lcm_prep'],
+            [frac(1, d1), t('と'), frac(1, d2), t('を通分する分母 =')],
+            `${d1} の倍数と ${d2} の倍数で、いちばん小さい共通の数（最小公倍数）を見つけよう`,
+            true
+          );
+        },
+      },
+      {
+        id: 'G-12',
+        stageId: 'G',
+        order: 12,
+        title: '通分のたし算①（片方の分母だけ変える）',
+        shortTitle: '通分＋①(片方)',
+        description: '大きいほうの分母にそろえて たし算しよう',
+        exampleText: '1/2 + 1/4 = 3/4 / 1/3 + 1/6 = 1/2',
+        answerType: 'fraction',
+        targetTimeSec: 180,
+        requiredClears: 3,
+        skillTags: ['frac_diff_one_add'],
+        generate: () => {
+          const pairs: [number, number][] = [
+            [2, 4], [2, 6], [2, 8], [2, 10], [2, 12],
+            [3, 6], [3, 9], [3, 12],
+            [4, 8], [4, 12], [5, 10], [5, 15], [6, 12],
+          ];
+          for (let attempt = 0; attempt < 90; attempt++) {
+            const [small, big] = pick(pairs);
+            const [d1, d2] = Math.random() < 0.5 ? [small, big] : [big, small];
             const n1 = randInt(1, d1 - 1);
             const n2 = randInt(1, d2 - 1);
             if (gcd(n1, d1) !== 1 || gcd(n2, d2) !== 1) continue;
-            const isAdd = Math.random() < 0.55;
-            if (isAdd) {
-              const num = n1 * d2 + n2 * d1;
-              const den = d1 * d2;
-              const r = reduceFrac(num, den);
-              if (r.den > 1 && r.den <= 60) {
-                return makeFracProblem(
-                  'G-3',
-                  'G',
-                  `${n1}/${d1}+${n2}/${d2}`,
-                  [frac(n1, d1), t('+'), frac(n2, d2), t('=')],
-                  `${n1}/${d1} + ${n2}/${d2}`,
-                  r.num,
-                  r.den,
-                  ['frac_diff_den']
-                );
-              }
-            } else {
-              const diff = n1 * d2 - n2 * d1;
-              if (diff > 0) {
-                const r = reduceFrac(diff, d1 * d2);
-                if (r.den > 1 && r.den <= 60) {
-                  return makeFracProblem(
-                    'G-3',
-                    'G',
-                    `${n1}/${d1}-${n2}/${d2}`,
-                    [frac(n1, d1), t('−'), frac(n2, d2), t('=')],
-                    `${n1}/${d1} − ${n2}/${d2}`,
-                    r.num,
-                    r.den,
-                    ['frac_diff_den']
-                  );
-                }
-              }
+            const L = lcm(d1, d2);
+            const a1 = n1 * (L / d1);
+            const a2 = n2 * (L / d2);
+            const r = reduceFrac(a1 + a2, L);
+            if (r.den > 1) {
+              return makeFracProblem(
+                'G-12',
+                'G',
+                `one-add:${n1}/${d1}+${n2}/${d2}`,
+                [frac(n1, d1), t('+'), frac(n2, d2), t('=')],
+                `${n1}/${d1} + ${n2}/${d2}`,
+                r.num,
+                r.den,
+                ['frac_diff_one_add'],
+                `分母を ${L} にそろえよう → ${a1}/${L} ＋ ${a2}/${L}`
+              );
             }
           }
-          return makeFracProblem('G-3', 'G', '1/3+1/4', [frac(1, 3), t('+'), frac(1, 4), t('=')], '1/3 + 1/4', 7, 12, ['frac_diff_den']);
+          return makeFracProblem('G-12', 'G', 'one-add:1/2+1/4', [frac(1, 2), t('+'), frac(1, 4), t('=')], '1/2 + 1/4', 3, 4, ['frac_diff_one_add']);
         },
       },
       {
-        id: 'G-4',
+        id: 'G-13',
         stageId: 'G',
-        order: 4,
-        title: '帯分数の たし算・ひき算',
-        shortTitle: '帯分数±',
+        order: 13,
+        title: '通分のひき算①（片方の分母だけ変える）',
+        shortTitle: '通分−①(片方)',
+        description: '大きいほうの分母にそろえて ひき算しよう',
+        exampleText: '3/4 − 1/2 = 1/4 / 5/6 − 1/3 = 1/2',
+        answerType: 'fraction',
+        targetTimeSec: 180,
+        requiredClears: 3,
+        skillTags: ['frac_diff_one_sub'],
+        generate: () => {
+          const pairs: [number, number][] = [
+            [2, 4], [2, 6], [2, 8], [2, 10], [2, 12],
+            [3, 6], [3, 9], [3, 12],
+            [4, 8], [4, 12], [5, 10], [5, 15], [6, 12],
+          ];
+          for (let attempt = 0; attempt < 90; attempt++) {
+            const [small, big] = pick(pairs);
+            const [d1, d2] = Math.random() < 0.5 ? [small, big] : [big, small];
+            const n1 = randInt(1, d1 - 1);
+            const n2 = randInt(1, d2 - 1);
+            if (gcd(n1, d1) !== 1 || gcd(n2, d2) !== 1) continue;
+            const L = lcm(d1, d2);
+            const a1 = n1 * (L / d1);
+            const a2 = n2 * (L / d2);
+            if (a1 <= a2) continue;
+            const r = reduceFrac(a1 - a2, L);
+            if (r.den > 1) {
+              return makeFracProblem(
+                'G-13',
+                'G',
+                `one-sub:${n1}/${d1}-${n2}/${d2}`,
+                [frac(n1, d1), t('−'), frac(n2, d2), t('=')],
+                `${n1}/${d1} − ${n2}/${d2}`,
+                r.num,
+                r.den,
+                ['frac_diff_one_sub'],
+                `分母を ${L} にそろえよう → ${a1}/${L} − ${a2}/${L}`
+              );
+            }
+          }
+          return makeFracProblem('G-13', 'G', 'one-sub:3/4-1/2', [frac(3, 4), t('−'), frac(1, 2), t('=')], '3/4 − 1/2', 1, 4, ['frac_diff_one_sub']);
+        },
+      },
+      {
+        id: 'G-14',
+        stageId: 'G',
+        order: 14,
+        title: '通分のたし算②（分母どうしをかける通分）',
+        shortTitle: '通分＋②',
+        description: '2と3→6、3と4→12 のように通分してたそう',
+        exampleText: '1/2 + 1/3 = 5/6 / 1/3 + 1/4 = 7/12',
+        answerType: 'fraction',
+        targetTimeSec: 210,
+        requiredClears: 3,
+        skillTags: ['frac_diff_coprime_add', 'frac_diff_den'],
+        generate: () => {
+          const pairs: [number, number][] = [
+            [2, 3], [2, 5], [2, 7], [3, 4], [3, 5], [3, 7], [4, 5],
+          ];
+          for (let attempt = 0; attempt < 90; attempt++) {
+            const [raw1, raw2] = pick(pairs);
+            const [d1, d2] = Math.random() < 0.5 ? [raw1, raw2] : [raw2, raw1];
+            const n1 = randInt(1, d1 - 1);
+            const n2 = randInt(1, d2 - 1);
+            if (gcd(n1, d1) !== 1 || gcd(n2, d2) !== 1) continue;
+            const L = d1 * d2;
+            const a1 = n1 * d2;
+            const a2 = n2 * d1;
+            const r = reduceFrac(a1 + a2, L);
+            if (r.den > 1) {
+              return makeFracProblem(
+                'G-14',
+                'G',
+                `cop-add:${n1}/${d1}+${n2}/${d2}`,
+                [frac(n1, d1), t('+'), frac(n2, d2), t('=')],
+                `${n1}/${d1} + ${n2}/${d2}`,
+                r.num,
+                r.den,
+                ['frac_diff_coprime_add', 'frac_diff_den'],
+                `分母を ${L} に通分しよう → ${a1}/${L} ＋ ${a2}/${L}`
+              );
+            }
+          }
+          return makeFracProblem('G-14', 'G', 'cop-add:1/3+1/4', [frac(1, 3), t('+'), frac(1, 4), t('=')], '1/3 + 1/4', 7, 12, ['frac_diff_coprime_add', 'frac_diff_den']);
+        },
+      },
+      {
+        id: 'G-15',
+        stageId: 'G',
+        order: 15,
+        title: '通分のひき算②（分母どうしをかける通分）',
+        shortTitle: '通分−②',
+        description: '分母をそろえてから 分子をひこう',
+        exampleText: '1/2 − 1/3 = 1/6 / 3/4 − 2/3 = 1/12',
+        answerType: 'fraction',
+        targetTimeSec: 210,
+        requiredClears: 3,
+        skillTags: ['frac_diff_coprime_sub', 'frac_diff_den'],
+        generate: () => {
+          const pairs: [number, number][] = [
+            [2, 3], [2, 5], [2, 7], [3, 4], [3, 5], [3, 7], [4, 5],
+          ];
+          for (let attempt = 0; attempt < 90; attempt++) {
+            const [raw1, raw2] = pick(pairs);
+            const [d1, d2] = Math.random() < 0.5 ? [raw1, raw2] : [raw2, raw1];
+            const n1 = randInt(1, d1 - 1);
+            const n2 = randInt(1, d2 - 1);
+            if (gcd(n1, d1) !== 1 || gcd(n2, d2) !== 1) continue;
+            const L = d1 * d2;
+            const a1 = n1 * d2;
+            const a2 = n2 * d1;
+            if (a1 <= a2) continue;
+            const r = reduceFrac(a1 - a2, L);
+            if (r.den > 1) {
+              return makeFracProblem(
+                'G-15',
+                'G',
+                `cop-sub:${n1}/${d1}-${n2}/${d2}`,
+                [frac(n1, d1), t('−'), frac(n2, d2), t('=')],
+                `${n1}/${d1} − ${n2}/${d2}`,
+                r.num,
+                r.den,
+                ['frac_diff_coprime_sub', 'frac_diff_den'],
+                `分母を ${L} に通分しよう → ${a1}/${L} − ${a2}/${L}`
+              );
+            }
+          }
+          return makeFracProblem('G-15', 'G', 'cop-sub:1/2-1/3', [frac(1, 2), t('−'), frac(1, 3), t('=')], '1/2 − 1/3', 1, 6, ['frac_diff_coprime_sub', 'frac_diff_den']);
+        },
+      },
+      {
+        id: 'G-16',
+        stageId: 'G',
+        order: 16,
+        title: '通分のたし算③（最小公倍数で通分）',
+        shortTitle: '通分＋③(LCM)',
+        description: '4と6→12、6と8→24 のように最小公倍数で通分しよう',
+        exampleText: '1/4 + 1/6 = 5/12 / 3/8 + 5/12 = 19/24',
+        answerType: 'fraction',
+        targetTimeSec: 230,
+        requiredClears: 3,
+        skillTags: ['frac_diff_lcm_add', 'frac_diff_den'],
+        generate: () => {
+          const pairs: [number, number][] = [
+            [4, 6], [6, 8], [6, 9], [4, 10], [6, 10], [8, 12], [9, 12], [10, 15],
+          ];
+          for (let attempt = 0; attempt < 90; attempt++) {
+            const [raw1, raw2] = pick(pairs);
+            const [d1, d2] = Math.random() < 0.5 ? [raw1, raw2] : [raw2, raw1];
+            const n1 = randInt(1, d1 - 1);
+            const n2 = randInt(1, d2 - 1);
+            if (gcd(n1, d1) !== 1 || gcd(n2, d2) !== 1) continue;
+            const L = lcm(d1, d2);
+            const a1 = n1 * (L / d1);
+            const a2 = n2 * (L / d2);
+            const r = reduceFrac(a1 + a2, L);
+            if (r.den > 1) {
+              return makeFracProblem(
+                'G-16',
+                'G',
+                `lcm-add:${n1}/${d1}+${n2}/${d2}`,
+                [frac(n1, d1), t('+'), frac(n2, d2), t('=')],
+                `${n1}/${d1} + ${n2}/${d2}`,
+                r.num,
+                r.den,
+                ['frac_diff_lcm_add', 'frac_diff_den'],
+                `${d1}と${d2}の最小公倍数は ${L}！ → ${a1}/${L} ＋ ${a2}/${L}（最後に約分も確認！）`
+              );
+            }
+          }
+          return makeFracProblem('G-16', 'G', 'lcm-add:1/4+1/6', [frac(1, 4), t('+'), frac(1, 6), t('=')], '1/4 + 1/6', 5, 12, ['frac_diff_lcm_add', 'frac_diff_den']);
+        },
+      },
+      {
+        id: 'G-17',
+        stageId: 'G',
+        order: 17,
+        title: '通分のひき算③（最小公倍数で通分）',
+        shortTitle: '通分−③(LCM)',
+        description: '最小公倍数で通分してひき算・約分まで仕上げよう',
+        exampleText: '5/6 − 3/4 = 1/12 / 7/8 − 5/6 = 1/24',
+        answerType: 'fraction',
+        targetTimeSec: 230,
+        requiredClears: 3,
+        skillTags: ['frac_diff_lcm_sub', 'frac_diff_den'],
+        generate: () => {
+          const pairs: [number, number][] = [
+            [4, 6], [6, 8], [6, 9], [4, 10], [6, 10], [8, 12], [9, 12], [10, 15],
+          ];
+          for (let attempt = 0; attempt < 90; attempt++) {
+            const [raw1, raw2] = pick(pairs);
+            const [d1, d2] = Math.random() < 0.5 ? [raw1, raw2] : [raw2, raw1];
+            const n1 = randInt(1, d1 - 1);
+            const n2 = randInt(1, d2 - 1);
+            if (gcd(n1, d1) !== 1 || gcd(n2, d2) !== 1) continue;
+            const L = lcm(d1, d2);
+            const a1 = n1 * (L / d1);
+            const a2 = n2 * (L / d2);
+            if (a1 <= a2) continue;
+            const r = reduceFrac(a1 - a2, L);
+            if (r.den > 1) {
+              return makeFracProblem(
+                'G-17',
+                'G',
+                `lcm-sub:${n1}/${d1}-${n2}/${d2}`,
+                [frac(n1, d1), t('−'), frac(n2, d2), t('=')],
+                `${n1}/${d1} − ${n2}/${d2}`,
+                r.num,
+                r.den,
+                ['frac_diff_lcm_sub', 'frac_diff_den'],
+                `${d1}と${d2}の最小公倍数は ${L}！ → ${a1}/${L} − ${a2}/${L}（最後に約分も確認！）`
+              );
+            }
+          }
+          return makeFracProblem('G-17', 'G', 'lcm-sub:5/6-3/4', [frac(5, 6), t('−'), frac(3, 4), t('=')], '5/6 − 3/4', 1, 12, ['frac_diff_lcm_sub', 'frac_diff_den']);
+        },
+      },
+      {
+        id: 'G-18',
+        stageId: 'G',
+        order: 18,
+        title: '帯分数と 3つの分数の たし算・ひき算',
+        shortTitle: '帯分数・3項±',
         description: 'こたえは 仮分数（約分ずみ）で答えよう',
-        exampleText: '1と1/2 + 2/3 = 13/6',
+        exampleText: '1と1/2 + 2/3 = 13/6 / 1/2 + 1/3 − 1/4 = 7/12',
         answerType: 'fraction',
         targetTimeSec: 260,
         requiredClears: 3,
         skillTags: ['frac_mixed', 'frac_diff_den'],
         generate: () => {
+          if (Math.random() < 0.45) {
+            // 3-fraction add/sub with small denominators (LCM <= 24)
+            const triples: [number, number, number][] = [
+              [2, 3, 4], [2, 3, 6], [2, 4, 8], [3, 4, 6], [2, 5, 10], [3, 6, 12],
+            ];
+            for (let attempt = 0; attempt < 60; attempt++) {
+              const [d1, d2, d3] = pick(triples);
+              const n1 = randInt(1, d1 - 1);
+              const n2 = randInt(1, d2 - 1);
+              const n3 = randInt(1, d3 - 1);
+              if (gcd(n1, d1) !== 1 || gcd(n2, d2) !== 1 || gcd(n3, d3) !== 1) continue;
+              const L = lcm(lcm(d1, d2), d3);
+              const a1 = n1 * (L / d1);
+              const a2 = n2 * (L / d2);
+              const a3 = n3 * (L / d3);
+              const subLast = Math.random() < 0.6;
+              const total = subLast ? a1 + a2 - a3 : a1 + a2 + a3;
+              if (total <= 0) continue;
+              const r = reduceFrac(total, L);
+              if (r.den > 1) {
+                const op2 = subLast ? '−' : '+';
+                return makeFracProblem(
+                  'G-18',
+                  'G',
+                  `tri:${n1}/${d1}+${n2}/${d2}${op2}${n3}/${d3}`,
+                  [frac(n1, d1), t('+'), frac(n2, d2), t(op2), frac(n3, d3), t('=')],
+                  `${n1}/${d1} + ${n2}/${d2} ${op2} ${n3}/${d3}`,
+                  r.num,
+                  r.den,
+                  ['frac_diff_den'],
+                  `3つの分母を ${L} に通分しよう → ${a1}/${L} ＋ ${a2}/${L} ${op2} ${a3}/${L}`
+                );
+              }
+            }
+          }
           const dens = [2, 3, 4, 5, 6, 8];
           for (let attempt = 0; attempt < 80; attempt++) {
             const d1 = pick(dens);
@@ -490,7 +1037,7 @@ export const STAGES_F_TO_J: StageDef[] = [
               const r = reduceFrac(imp1 * d2 + imp2 * d1, d1 * d2);
               if (r.den > 1) {
                 return makeFracProblem(
-                  'G-4',
+                  'G-18',
                   'G',
                   `${w1}_${n1}/${d1}+${w2}_${n2}/${d2}`,
                   [frac(n1, d1, w1), t('+'), frac(n2, d2, w2), t('=')],
@@ -498,7 +1045,7 @@ export const STAGES_F_TO_J: StageDef[] = [
                   r.num,
                   r.den,
                   ['frac_mixed', 'frac_diff_den'],
-                  '仮分数（例：13/6）で入力しよう'
+                  `仮分数（${imp1}/${d1} と ${imp2}/${d2}）になおして通分しよう`
                 );
               }
             } else {
@@ -507,7 +1054,7 @@ export const STAGES_F_TO_J: StageDef[] = [
                 const r = reduceFrac(diff, d1 * d2);
                 if (r.den > 1) {
                   return makeFracProblem(
-                    'G-4',
+                    'G-18',
                     'G',
                     `${w1}_${n1}/${d1}-${w2}_${n2}/${d2}`,
                     [frac(n1, d1, w1), t('−'), frac(n2, d2, w2), t('=')],
@@ -515,14 +1062,14 @@ export const STAGES_F_TO_J: StageDef[] = [
                     r.num,
                     r.den,
                     ['frac_mixed', 'frac_diff_den'],
-                    '仮分数（例：7/6）で入力しよう'
+                    `仮分数（${imp1}/${d1} と ${imp2}/${d2}）になおして通分しよう`
                   );
                 }
               }
             }
           }
           return makeFracProblem(
-            'G-4',
+            'G-18',
             'G',
             '2_1/3-1_1/2',
             [frac(1, 3, 2), t('−'), frac(1, 2, 1), t('=')],
@@ -534,83 +1081,65 @@ export const STAGES_F_TO_J: StageDef[] = [
         },
       },
       {
-        id: 'G-5',
+        id: 'G-19',
         stageId: 'G',
-        order: 5,
-        title: '分数の かけ算（途中約分）',
-        shortTitle: '分数×分数',
-        description: 'ななめに 約分してからかけよう',
-        exampleText: '4/9 × 3/8 = 1/6',
-        answerType: 'fraction',
-        targetTimeSec: 200,
-        requiredClears: 3,
-        skillTags: ['frac_mul'],
-        generate: () => {
-          const dens = [3, 4, 5, 6, 7, 8, 9, 10, 12];
-          for (let attempt = 0; attempt < 80; attempt++) {
-            const d1 = pick(dens);
-            const d2 = pick(dens);
-            const n1 = randInt(1, d1 + 2);
-            const n2 = randInt(1, d2 + 2);
-            if (gcd(n1, d1) !== 1 || gcd(n2, d2) !== 1) continue;
-            const r = reduceFrac(n1 * n2, d1 * d2);
-            if (r.den > 1 && r.den <= 45) {
-              return makeFracProblem(
-                'G-5',
-                'G',
-                `${n1}/${d1}*${n2}/${d2}`,
-                [frac(n1, d1), t('×'), frac(n2, d2), t('=')],
-                `${n1}/${d1} × ${n2}/${d2}`,
-                r.num,
-                r.den,
-                ['frac_mul']
-              );
-            }
-          }
-          return makeFracProblem('G-5', 'G', '4/9*3/8', [frac(4, 9), t('×'), frac(3, 8), t('=')], '4/9 × 3/8', 1, 6, ['frac_mul']);
-        },
-      },
-      {
-        id: 'G-6',
-        stageId: 'G',
-        order: 6,
-        title: '分数の わり算',
-        shortTitle: '分数÷分数',
-        description: 'わる数を逆数にして かけ算になおそう',
-        exampleText: '3/4 ÷ 9/8 = 2/3',
+        order: 19,
+        title: '分数の かけ算・わり算（途中約分・逆数）',
+        shortTitle: '分数×÷分数',
+        description: 'ななめに約分したり、わり算は逆数にしてかけよう',
+        exampleText: '4/9 × 3/8 = 1/6 / 3/4 ÷ 9/8 = 2/3',
         answerType: 'fraction',
         targetTimeSec: 220,
         requiredClears: 3,
-        skillTags: ['frac_div'],
+        skillTags: ['frac_mul', 'frac_div'],
         generate: () => {
           const dens = [2, 3, 4, 5, 6, 8, 9, 10, 12];
+          const isMul = Math.random() < 0.5;
           for (let attempt = 0; attempt < 80; attempt++) {
             const d1 = pick(dens);
             const d2 = pick(dens);
             const n1 = randInt(1, d1 + 2);
             const n2 = randInt(1, d2 + 2);
             if (gcd(n1, d1) !== 1 || gcd(n2, d2) !== 1) continue;
-            const r = reduceFrac(n1 * d2, d1 * n2);
-            if (r.den > 1 && r.den <= 45) {
-              return makeFracProblem(
-                'G-6',
-                'G',
-                `${n1}/${d1}/${n2}/${d2}`,
-                [frac(n1, d1), t('÷'), frac(n2, d2), t('=')],
-                `${n1}/${d1} ÷ ${n2}/${d2}`,
-                r.num,
-                r.den,
-                ['frac_div']
-              );
+            if (isMul) {
+              const r = reduceFrac(n1 * n2, d1 * d2);
+              if (r.den > 1 && r.den <= 45) {
+                return makeFracProblem(
+                  'G-19',
+                  'G',
+                  `${n1}/${d1}*${n2}/${d2}`,
+                  [frac(n1, d1), t('×'), frac(n2, d2), t('=')],
+                  `${n1}/${d1} × ${n2}/${d2}`,
+                  r.num,
+                  r.den,
+                  ['frac_mul'],
+                  'かける前に ななめに約分できるところを探そう'
+                );
+              }
+            } else {
+              const r = reduceFrac(n1 * d2, d1 * n2);
+              if (r.den > 1 && r.den <= 45) {
+                return makeFracProblem(
+                  'G-19',
+                  'G',
+                  `${n1}/${d1}/${n2}/${d2}`,
+                  [frac(n1, d1), t('÷'), frac(n2, d2), t('=')],
+                  `${n1}/${d1} ÷ ${n2}/${d2}`,
+                  r.num,
+                  r.den,
+                  ['frac_div'],
+                  `わる数をひっくり返して ${n1}/${d1} × ${d2}/${n2} になおそう`
+                );
+              }
             }
           }
-          return makeFracProblem('G-6', 'G', '3/4/9/8', [frac(3, 4), t('÷'), frac(9, 8), t('=')], '3/4 ÷ 9/8', 2, 3, ['frac_div']);
+          return makeFracProblem('G-19', 'G', '4/9*3/8', [frac(4, 9), t('×'), frac(3, 8), t('=')], '4/9 × 3/8', 1, 6, ['frac_mul']);
         },
       },
       {
-        id: 'G-7',
+        id: 'G-20',
         stageId: 'G',
-        order: 7,
+        order: 20,
         title: '小数と分数の 混合計算',
         shortTitle: '小数×÷分数',
         description: '小数を分数になおして 計算しよう（こたえは分数）',
@@ -666,18 +1195,19 @@ export const STAGES_F_TO_J: StageDef[] = [
             const r = reduceFrac(num, den);
             if (r.den > 1 && r.den <= 60) {
               return makeFracProblem(
-                'G-7',
+                'G-20',
                 'G',
                 `${dec.label}${op}${f.n}/${f.d}`,
                 [t(dec.label), t(op), frac(f.n, f.d), t('=')],
                 `${dec.label} ${op} ${f.n}/${f.d}`,
                 r.num,
                 r.den,
-                ['frac_dec_mix']
+                ['frac_dec_mix'],
+                `${dec.label} を分数 ${dec.n}/${dec.d} になおして計算しよう`
               );
             }
           }
-          return makeFracProblem('G-7', 'G', '0.25+1/3', [t('0.25'), t('+'), frac(1, 3), t('=')], '0.25 + 1/3', 7, 12, ['frac_dec_mix']);
+          return makeFracProblem('G-20', 'G', '0.25+1/3', [t('0.25'), t('+'), frac(1, 3), t('=')], '0.25 + 1/3', 7, 12, ['frac_dec_mix']);
         },
       },
     ],

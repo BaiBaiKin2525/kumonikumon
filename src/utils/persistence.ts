@@ -573,14 +573,14 @@ export function encodeTransferCode(
   todayKey: string = getDateKey(),
   streakDays: number = 0
 ): string {
-  const version = 1n;
+  const version = 2n;
   const avatarIdx = BigInt(Math.max(0, AVATAR_LIST.indexOf(profile.avatar)) & 0x7);
   const gradeIdx = BigInt(Math.max(0, GRADE_LIST.indexOf(profile.gradeLabel)) & 0x7);
   const stepIdxNum = Math.max(0, ALL_STEPS.findIndex((s) => s.id === profile.currentStepId));
-  const stepIdx = BigInt(Math.min(63, stepIdxNum));
+  const stepIdx = BigInt(Math.min(127, stepIdxNum));
   const clears = BigInt(Math.min(3, profile.stepProgress[profile.currentStepId]?.qualifiedClears ?? 0));
   const points = BigInt(Math.min(16383, Math.max(0, profile.points)));
-  const dayOffset = BigInt(dayOffsetFromDateKey(todayKey));
+  const dayOffset = BigInt(Math.min(1023, dayOffsetFromDateKey(todayKey)));
   const todaySets = BigInt(Math.min(7, profile.dailyHistory[todayKey]?.setsCompleted ?? 0));
 
   // Compute stickers earned earlier in the same Mon-Sun week (excluding today)
@@ -595,15 +595,15 @@ export function encodeTransferCode(
   const priorWeekStickers = BigInt(Math.min(35, priorSum));
   const streak = BigInt(Math.min(255, Math.max(0, streakDays)));
 
-  // Pack 58 payload bits
+  // Pack 58 payload bits (v2: 7-bit stepIdx supports up to 128 steps, 10-bit dayOffset)
   let payload = 0n;
   payload = (payload << 2n) | version;
   payload = (payload << 3n) | avatarIdx;
   payload = (payload << 3n) | gradeIdx;
-  payload = (payload << 6n) | stepIdx;
+  payload = (payload << 7n) | stepIdx;
   payload = (payload << 2n) | clears;
   payload = (payload << 14n) | points;
-  payload = (payload << 11n) | dayOffset;
+  payload = (payload << 10n) | dayOffset;
   payload = (payload << 3n) | todaySets;
   payload = (payload << 6n) | priorWeekStickers;
   payload = (payload << 8n) | streak;
@@ -625,18 +625,33 @@ export function decodeTransferCode(rawCode: string): DecodedTransferCode | null 
     const payload = full64 >> 6n;
     if (crc6(payload) !== check) return null;
 
+    const version = Number((payload >> 56n) & 0x3n);
+    const avatarIdx = Number((payload >> 53n) & 0x7n);
+    const gradeIdx = Number((payload >> 50n) & 0x7n);
     const streak = Number(payload & 0xffn);
     const priorWeekStickers = Number((payload >> 8n) & 0x3fn);
     const todaySets = Number((payload >> 14n) & 0x7n);
-    const dayOffset = Number((payload >> 17n) & 0x7ffn);
-    const points = Number((payload >> 28n) & 0x3fffn);
-    const clears = Number((payload >> 42n) & 0x3n);
-    const stepIdx = Number((payload >> 44n) & 0x3fn);
-    const gradeIdx = Number((payload >> 50n) & 0x7n);
-    const avatarIdx = Number((payload >> 53n) & 0x7n);
-    const version = Number((payload >> 56n) & 0x3n);
 
-    if (version !== 1 || stepIdx >= ALL_STEPS.length || gradeIdx >= GRADE_LIST.length) {
+    let dayOffset: number;
+    let points: number;
+    let clears: number;
+    let stepIdx: number;
+
+    if (version === 2) {
+      dayOffset = Number((payload >> 17n) & 0x3ffn);
+      points = Number((payload >> 27n) & 0x3fffn);
+      clears = Number((payload >> 41n) & 0x3n);
+      stepIdx = Number((payload >> 43n) & 0x7fn);
+    } else if (version === 1) {
+      dayOffset = Number((payload >> 17n) & 0x7ffn);
+      points = Number((payload >> 28n) & 0x3fffn);
+      clears = Number((payload >> 42n) & 0x3n);
+      stepIdx = Number((payload >> 44n) & 0x3fn);
+    } else {
+      return null;
+    }
+
+    if (stepIdx >= ALL_STEPS.length || gradeIdx >= GRADE_LIST.length) {
       return null;
     }
 

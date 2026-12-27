@@ -102,6 +102,9 @@ export function App() {
       {view.name === 'home' && (
         <HomeScreen
           profile={activeProfile}
+          profiles={data.profiles}
+          soundEnabled={data.settings.soundEnabled}
+          onSelectProfile={selectProfile}
           onStartStandardDrill={(stepId) => startStepDrill(stepId, 'standard')}
           onStartFreeDrill={(stepId) => startStepDrill(stepId, 'free')}
           onStartWeaknessDrill={startWeaknessDrill}

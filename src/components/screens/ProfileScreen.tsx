@@ -76,6 +76,7 @@ export const ProfileScreen: React.FC<ProfileScreenProps> = ({
             <FastTapButton
               key={p.id}
               className="profile-card"
+              scrollSafe
               soundEnabled={soundEnabled}
               onTap={() => onSelectProfile(p.id)}
             >
